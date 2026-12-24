@@ -1,0 +1,8 @@
+node_modules
+.next
+.env
+.env.local
+.pglite-data
+coverage
+next-env.d.ts
+*.tsbuildinfo

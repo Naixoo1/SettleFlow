@@ -1,0 +1,53 @@
+@import "tailwindcss";
+
+:root {
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --sf-bg: #f8fafc;
+  --sf-surface: #ffffff;
+  --sf-surface-subtle: #f1f5f9;
+  --sf-border: #e2e8f0;
+  --sf-border-strong: #cbd5e1;
+  --sf-ink: #0f172a;
+  --sf-ink-secondary: #475569;
+  --sf-ink-muted: #64748b;
+  --sf-accent: #3730a3;
+  --sf-accent-hover: #312e81;
+  --sf-accent-soft: #eef2ff;
+  --sf-success: #047857;
+  --sf-success-soft: #ecfdf5;
+  --sf-warning: #b45309;
+  --sf-warning-soft: #fffbeb;
+  --sf-danger: #be123c;
+  --sf-danger-soft: #fff1f2;
+  --sf-radius: 10px;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--sf-bg);
+    color: var(--sf-ink);
+    font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    &:focus-visible {
+      outline: 2px solid var(--sf-accent);
+      outline-offset: 2px;
+    }
+  }
+}
+
+.font-mono-code {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
