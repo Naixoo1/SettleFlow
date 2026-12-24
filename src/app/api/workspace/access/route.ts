@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ensureDbReady } from "@/db";
+import { classifyDbError, logServerError } from "@/lib/http";
 
 export async function POST() {
   try {
@@ -14,8 +15,14 @@ export async function POST() {
     });
     return res;
   } catch (error) {
+    logServerError("api/workspace/access", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Workspace entry failed." },
+      {
+        error: classifyDbError(
+          error,
+          "Unable to open workspace right now. Please try again."
+        ),
+      },
       { status: 500 }
     );
   }

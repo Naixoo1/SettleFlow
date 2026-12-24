@@ -338,7 +338,6 @@ export default function InvoicesPage() {
         </div>
       )}
 
-      {/* PDF Modal */}
       {pdfPreviewInvoice && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
@@ -379,7 +378,6 @@ export default function InvoicesPage() {
           </div>
         </div>
       )}
-      {/* Cancel Invoice Modal */}
       {cancelTarget && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"

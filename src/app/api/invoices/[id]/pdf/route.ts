@@ -10,6 +10,7 @@ import {
   projects,
 } from "@/db/schema";
 import { todayISODate } from "@/lib/brand";
+import { classifyDbError, logServerError } from "@/lib/http";
 import { generateInvoicePdf } from "@/lib/pdf/invoice";
 import { computeInvoiceEffectiveStatus } from "@/lib/validation";
 
@@ -67,8 +68,9 @@ export async function GET(
       },
     });
   } catch (error) {
+    logServerError("api/invoices/[id]/pdf", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to generate PDF." },
+      { error: classifyDbError(error, "Failed to generate invoice PDF.") },
       { status: 500 }
     );
   }

@@ -3,6 +3,7 @@ import { desc } from "drizzle-orm";
 import { ensureDbReady } from "@/db";
 import { clients, invoices, milestones, projects } from "@/db/schema";
 import { todayISODate } from "@/lib/brand";
+import { classifyDbError, logServerError } from "@/lib/http";
 import { classifyFollowupTier, computeInvoiceEffectiveStatus } from "@/lib/validation";
 
 export async function GET() {
@@ -37,8 +38,9 @@ export async function GET() {
 
     return NextResponse.json({ invoices: enriched });
   } catch (error) {
+    logServerError("api/invoices", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to list invoices." },
+      { error: classifyDbError(error, "Failed to list invoices.") },
       { status: 500 }
     );
   }

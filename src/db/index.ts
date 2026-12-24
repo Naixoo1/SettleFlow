@@ -13,6 +13,7 @@ type DbDriver = "postgres" | "pglite";
 interface DbContainer {
   db: AppDb;
   driver: DbDriver;
+  ephemeral: boolean;
   pglite?: PGlite;
   initPromise?: Promise<void>;
 }
@@ -29,18 +30,27 @@ function getConfiguredDatabaseUrl(): string | null {
   return raw;
 }
 
+// shortcut: serverless PGlite falls back to memory:// to avoid EROFS on /var/task; set DATABASE_URL in Vercel for persistent Supabase storage.
+export function resolvePgliteDataDir(
+  env: Partial<NodeJS.ProcessEnv> = process.env
+): string {
+  return env.VITEST || env.VERCEL || env.AWS_LAMBDA_FUNCTION_NAME
+    ? "memory://"
+    : "./.pglite-data";
+}
+
 function createDbContainer(): DbContainer {
   const databaseUrl = getConfiguredDatabaseUrl();
   if (databaseUrl) {
     const client = postgres(databaseUrl, { prepare: false });
     const db = drizzlePostgres(client, { schema });
-    return { db, driver: "postgres" };
+    return { db, driver: "postgres", ephemeral: false };
   }
 
-  const dataDir = process.env.VITEST ? "memory://" : "./.pglite-data";
+  const dataDir = resolvePgliteDataDir();
   const pglite = new PGlite(dataDir);
   const db = drizzlePglite(pglite, { schema });
-  return { db, driver: "pglite", pglite };
+  return { db, driver: "pglite", pglite, ephemeral: dataDir === "memory://" };
 }
 
 function getContainer(): DbContainer {
@@ -54,8 +64,9 @@ export function getDb(): AppDb {
   return getContainer().db;
 }
 
-export function getDbDriverInfo(): { driver: DbDriver } {
-  return { driver: getContainer().driver };
+export function getDbDriverInfo(): { driver: DbDriver; ephemeral: boolean } {
+  const container = getContainer();
+  return { driver: container.driver, ephemeral: container.ephemeral };
 }
 
 const DDL_STATEMENTS = [

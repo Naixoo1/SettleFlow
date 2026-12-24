@@ -3,6 +3,7 @@ import { startAgentRun } from "@/lib/agent/orchestrator";
 import type { SourceDocumentFile } from "@/lib/agent/parser";
 import {
   checkRateLimit,
+  classifyDbError,
   getClientIp,
   getRequestBaseUrl,
   logServerError,
@@ -142,13 +143,17 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(result, { status: 201 });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Agent run failed.";
-    if (!message.includes("Duplicate runId")) {
-      logServerError("api/agent/run", error);
+    const message = error instanceof Error ? error.message : "";
+    if (message.includes("Duplicate runId")) {
+      return NextResponse.json(
+        { error: "Duplicate runId. Retry with a new run." },
+        { status: 409 }
+      );
     }
+    logServerError("api/agent/run", error);
     return NextResponse.json(
-      { error: message },
-      { status: message.includes("Duplicate runId") ? 409 : 500 }
+      { error: classifyDbError(error, "Agent run failed. Please try again.") },
+      { status: 500 }
     );
   }
 }

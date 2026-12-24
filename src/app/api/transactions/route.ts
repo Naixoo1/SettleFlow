@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { desc } from "drizzle-orm";
 import { ensureDbReady } from "@/db";
 import { bankTransactions, invoices } from "@/db/schema";
+import { classifyDbError, logServerError } from "@/lib/http";
 
 export async function GET() {
   try {
@@ -21,8 +22,9 @@ export async function GET() {
 
     return NextResponse.json({ transactions: enriched });
   } catch (error) {
+    logServerError("api/transactions", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to list transactions." },
+      { error: classifyDbError(error, "Failed to list transactions.") },
       { status: 500 }
     );
   }

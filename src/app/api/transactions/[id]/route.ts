@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { ensureDbReady } from "@/db";
 import { bankTransactions } from "@/db/schema";
+import { classifyDbError, logServerError } from "@/lib/http";
 
 const patchSchema = z.object({
   action: z.enum(["IGNORE", "RESTORE"]),
@@ -63,8 +64,9 @@ export async function PATCH(
 
     return NextResponse.json({ ok: true });
   } catch (error) {
+    logServerError("api/transactions/[id]", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to update transaction." },
+      { error: classifyDbError(error, "Failed to update transaction.") },
       { status: 500 }
     );
   }

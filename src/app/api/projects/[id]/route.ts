@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { asc, eq } from "drizzle-orm";
 import { ensureDbReady } from "@/db";
 import { clients, invoices, milestones, projectItems, projects } from "@/db/schema";
+import { classifyDbError, logServerError } from "@/lib/http";
 
 export async function GET(
   _req: NextRequest,
@@ -37,8 +38,9 @@ export async function GET(
       },
     });
   } catch (error) {
+    logServerError("api/projects/[id]", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to load project." },
+      { error: classifyDbError(error, "Failed to load project.") },
       { status: 500 }
     );
   }

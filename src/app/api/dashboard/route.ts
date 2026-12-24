@@ -124,7 +124,7 @@ export async function GET() {
     ).length;
 
     const profile = allProfiles[0] || null;
-    const { driver } = getDbDriverInfo();
+    const { driver, ephemeral } = getDbDriverInfo();
     const paymentStatus = getPaymentIntegrationStatus();
     const emailStatus = getEmailIntegrationStatus();
     const hasGemini = Boolean(process.env.GEMINI_API_KEY?.trim());
@@ -156,6 +156,7 @@ export async function GET() {
       profile,
       integrations: {
         dbDriver: driver,
+        dbEphemeral: ephemeral,
         supabaseConfigured,
         aiMode: hasGemini ? "GEMINI_LIVE" : "LOCAL_FALLBACK",
         aiLabel: hasGemini

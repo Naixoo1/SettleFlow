@@ -11,7 +11,7 @@ import {
   projects,
 } from "@/db/schema";
 import { todayISODate } from "@/lib/brand";
-import { logServerError } from "@/lib/http";
+import { classifyDbError, logServerError } from "@/lib/http";
 import {
   computeInvoiceEffectiveStatus,
   validateClientInput,
@@ -95,8 +95,9 @@ export async function GET() {
 
     return NextResponse.json({ projects: enriched });
   } catch (error) {
+    logServerError("api/projects:GET", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to list projects." },
+      { error: classifyDbError(error, "Failed to list projects.") },
       { status: 500 }
     );
   }
@@ -206,7 +207,7 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     logServerError("api/projects", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to create project." },
+      { error: classifyDbError(error, "Failed to create project.") },
       { status: 500 }
     );
   }

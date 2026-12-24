@@ -250,7 +250,6 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
 
   return (
     <div className="flex h-full flex-col bg-[var(--sf-surface)]">
-      {/* Header */}
       <div className="flex items-center justify-between border-b border-[var(--sf-border)] px-4 py-3">
         <div>
           <h2 className="text-sm font-semibold text-[var(--sf-ink)]">
@@ -294,12 +293,12 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
             <span>
               {selectedFiles.length > 0
                 ? `${selectedFiles.length} file${selectedFiles.length > 1 ? "s" : ""} attached`
-                : "Attach PDF/Image/CSV"}
+                : "Attach PDF/Image/TXT/CSV"}
             </span>
             <input
               type="file"
               multiple
-              accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv"
+              accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,application/pdf,image/png,image/jpeg,image/webp,text/plain,text/csv"
               className="sr-only"
               onChange={(e) => {
                 const picked = Array.from(e.target.files || []);
@@ -445,7 +444,6 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
         </button>
       </div>
 
-      {/* Tab Body */}
       <div className="flex-1 overflow-y-auto p-4">
         {copilotTab === "trace" ? (
           <div className="space-y-4">
@@ -488,7 +486,6 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
               </div>
             ) : (
               <>
-                {/* Decomposed Plan */}
                 <div className="rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-bg)] p-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-[var(--sf-ink)]">
@@ -704,14 +701,12 @@ function ApprovalGateCard({
     gate.validationIssuesJson || []
   );
 
-  // Editable state for SAVE_VALIDATED_PROJECT
   const [projectDraft, setProjectDraft] = useState<ProjectBudgetDraft | null>(() => {
     if (gate.gateType !== "SAVE_VALIDATED_PROJECT") return null;
     return JSON.parse(JSON.stringify(gate.payloadJson)) as ProjectBudgetDraft;
   });
   const [saveBusinessProfile, setSaveBusinessProfile] = useState(false);
 
-  // Editable state for ISSUE_AND_SEND_INVOICE
   const [invoiceDueDate, setInvoiceDueDate] = useState(
     String(gate.payloadJson.dueDate || "")
   );
@@ -719,7 +714,6 @@ function ApprovalGateCard({
     String(gate.payloadJson.notes || "")
   );
 
-  // Editable state for SEND_FOLLOWUP
   const [followupToEmail, setFollowupToEmail] = useState(
     String(gate.payloadJson.toEmail || "")
   );
@@ -765,7 +759,6 @@ function ApprovalGateCard({
     setFollowupBody(tpl.body);
   }
 
-  // Editable state for APPLY_RECONCILIATION
   const [reconRows, setReconRows] = useState<
     Array<ReconciliationMatch & { include: boolean }>
   >(() => {
@@ -906,7 +899,6 @@ function ApprovalGateCard({
         </div>
       </div>
 
-      {/* Validation issues */}
       {(() => {
         const visibleIssues =
           gate.gateType === "SEND_FOLLOWUP"
@@ -932,7 +924,6 @@ function ApprovalGateCard({
         );
       })()}
 
-      {/* Gate-specific interactive editor */}
       {gate.gateType === "SAVE_VALIDATED_PROJECT" && projectDraft && (
         <div className="mt-3 space-y-3 border-t border-[var(--sf-border)] pt-3 text-xs">
           {projectDraft.rawExtractedText && (
@@ -1193,7 +1184,6 @@ function ApprovalGateCard({
             </label>
           </div>
 
-          {/* Line items */}
           <div>
             <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
               <span className="font-semibold text-[var(--sf-ink)]">
@@ -1292,7 +1282,6 @@ function ApprovalGateCard({
             </div>
           </div>
 
-          {/* Totals & Discount/Tax */}
           <div className="rounded border border-[var(--sf-border)] bg-[var(--sf-bg)] p-2.5 space-y-2">
             <div className="grid grid-cols-2 gap-2">
               <label className="block">
@@ -1379,7 +1368,6 @@ function ApprovalGateCard({
             </div>
           </div>
 
-          {/* Milestones */}
           <div>
             <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
               <span className="font-semibold text-[var(--sf-ink)]">

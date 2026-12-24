@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAgentRunDetails } from "@/lib/agent/orchestrator";
+import { classifyDbError, logServerError } from "@/lib/http";
 
 export async function GET(
   _req: NextRequest,
@@ -13,8 +14,9 @@ export async function GET(
     }
     return NextResponse.json(details);
   } catch (error) {
+    logServerError("api/agent/runs/[id]", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to load agent run." },
+      { error: classifyDbError(error, "Failed to load agent run.") },
       { status: 500 }
     );
   }

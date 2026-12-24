@@ -4,6 +4,7 @@ import { desc } from "drizzle-orm";
 import { z } from "zod";
 import { ensureDbReady } from "@/db";
 import { clients, invoices, projects } from "@/db/schema";
+import { classifyDbError, logServerError } from "@/lib/http";
 import { validateClientInput } from "@/lib/validation";
 
 const clientSchema = z.object({
@@ -36,8 +37,9 @@ export async function GET() {
 
     return NextResponse.json({ clients: enriched });
   } catch (error) {
+    logServerError("api/clients:GET", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to list clients." },
+      { error: classifyDbError(error, "Failed to list clients.") },
       { status: 500 }
     );
   }
@@ -89,8 +91,9 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ id, ok: true }, { status: 201 });
   } catch (error) {
+    logServerError("api/clients:POST", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to create client." },
+      { error: classifyDbError(error, "Failed to create client.") },
       { status: 500 }
     );
   }

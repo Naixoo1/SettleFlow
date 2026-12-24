@@ -13,6 +13,7 @@ import {
 import { formatIDR, todayISODate } from "@/lib/brand";
 import {
   checkRateLimit,
+  classifyDbError,
   getClientIp,
   logServerError,
   verifyPaymentWebhook,
@@ -248,7 +249,7 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     logServerError("api/webhooks/payment", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Webhook failed." },
+      { error: classifyDbError(error, "Failed to process payment webhook.") },
       { status: 500 }
     );
   }

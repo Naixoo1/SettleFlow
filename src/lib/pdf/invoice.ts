@@ -154,7 +154,6 @@ export async function generateInvoicePdf(input: InvoicePdfInput): Promise<Uint8A
     }
   };
 
-  // Header left: Business info
   const senderName = safeAscii(
     input.profile?.businessName || "Business Profile Pending Setup"
   );
@@ -181,7 +180,6 @@ export async function generateInvoicePdf(input: InvoicePdfInput): Promise<Uint8A
     }
   }
 
-  // Header right: INVOICE title & number
   page.drawText("INVOICE", {
     x: rightX,
     y: height - 54,
@@ -204,7 +202,6 @@ export async function generateInvoicePdf(input: InvoicePdfInput): Promise<Uint8A
     color: muted,
   });
 
-  // Divider
   y = Math.min(leftY - 18, height - 118);
   page.drawLine({
     start: { x: margin, y },
@@ -213,7 +210,6 @@ export async function generateInvoicePdf(input: InvoicePdfInput): Promise<Uint8A
     color: border,
   });
 
-  // Bill To & Details
   y -= 24;
   page.drawText("BILLED TO", { x: margin, y, size: 8.5, font: fontBold, color: muted });
   page.drawText("INVOICE DETAILS", { x: rightX, y, size: 8.5, font: fontBold, color: muted });
@@ -287,7 +283,6 @@ export async function generateInvoicePdf(input: InvoicePdfInput): Promise<Uint8A
     );
   }
 
-  // Table section
   y = Math.min(billY, detY) - 28;
   drawTableHeader();
 
@@ -387,7 +382,6 @@ export async function generateInvoicePdf(input: InvoicePdfInput): Promise<Uint8A
     startContinuationPage(false);
   }
 
-  // Summary box
   y -= 12;
   page.drawLine({
     start: { x: margin, y: y + 8 },
@@ -483,7 +477,6 @@ export async function generateInvoicePdf(input: InvoicePdfInput): Promise<Uint8A
     color: accent,
   });
 
-  // Payment instructions & wrapped link
   y -= 40;
   page.drawText("PAYMENT INSTRUCTIONS", {
     x: margin,

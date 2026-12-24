@@ -89,16 +89,23 @@ export function inferMimeType(
   fileName?: string | null,
   declaredMime?: string | null
 ): string {
-  const clean = (declaredMime || "").split(";")[0].trim().toLowerCase();
-  if (clean && clean !== "application/octet-stream") {
-    return clean === "image/jpg" ? "image/jpeg" : clean;
-  }
+  const rawClean = (declaredMime || "").split(";")[0].trim().toLowerCase();
+  const clean =
+    rawClean === "image/jpg" || rawClean === "image/pjpeg"
+      ? "image/jpeg"
+      : rawClean === "application/x-pdf"
+        ? "application/pdf"
+        : rawClean;
   const lowerName = (fileName || "").toLowerCase();
   const dot = lowerName.lastIndexOf(".");
-  if (dot >= 0) {
-    const ext = lowerName.slice(dot);
-    if (MIME_BY_EXT[ext]) return MIME_BY_EXT[ext];
+  const extMime = dot >= 0 ? MIME_BY_EXT[lowerName.slice(dot)] : undefined;
+  if (extMime === "text/csv" && clean === "application/vnd.ms-excel") {
+    return "text/csv";
   }
+  if (clean && clean !== "application/octet-stream") {
+    return clean;
+  }
+  if (extMime) return extMime;
   return clean || "application/octet-stream";
 }
 
@@ -657,12 +664,11 @@ export function reconcileTransactionsAgainstInvoices(
   return transactions.map((tx, index) => {
     const haystack = `${tx.description} ${tx.externalRef || ""} ${tx.senderName}`.toLowerCase();
 
-    // 1. Direct invoice number match
+    // Precedence: invoice number, unambiguous client/PIC, then unique exact balance.
     let matched = candidates.find((inv) =>
       haystack.includes(inv.invoiceNumber.toLowerCase())
     );
 
-    // 2. Client name or PIC match (only unambiguous or closest amount)
     if (!matched) {
       const clientMatches = candidates.filter((inv) => {
         const company = normalizeName(inv.clientName || "");
@@ -682,7 +688,6 @@ export function reconcileTransactionsAgainstInvoices(
       }
     }
 
-    // 3. Unique exact remaining balance match
     if (!matched) {
       const amountMatches = candidates.filter(
         (inv) => inv.totalAmount - inv.paidAmount === tx.amount

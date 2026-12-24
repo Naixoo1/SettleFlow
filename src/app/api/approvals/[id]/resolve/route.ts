@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveApprovalGate } from "@/lib/agent/orchestrator";
-import { getRequestBaseUrl } from "@/lib/http";
+import { classifyDbError, getRequestBaseUrl, logServerError } from "@/lib/http";
 
 const resolveSchema = z.object({
   action: z.enum(["APPROVE", "REJECT"]),
@@ -45,8 +45,9 @@ export async function POST(
       run: res.run,
     });
   } catch (error) {
+    logServerError("api/approvals/[id]/resolve", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to resolve gate." },
+      { error: classifyDbError(error, "Failed to resolve approval gate.") },
       { status: 500 }
     );
   }

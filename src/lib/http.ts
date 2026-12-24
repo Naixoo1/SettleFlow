@@ -108,21 +108,27 @@ export function verifyPaymentWebhook(
   return { ok: true };
 }
 
-export function classifyDbError(error: unknown): string {
+export function classifyDbError(
+  error: unknown,
+  fallback = "Service temporarily unavailable. Please try again."
+): string {
   const raw = error instanceof Error ? error.message : String(error || "");
   if (/password authentication failed|28P01/i.test(raw)) {
-    return "Database authentication failed. Check the password in DATABASE_URL.";
+    return "Database authentication failed. Please contact the workspace administrator.";
   }
   if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|getaddrinfo/i.test(raw)) {
-    return "Could not reach the database server. Check if your Supabase project is paused or verify DATABASE_URL host/port.";
+    return "Database connection is currently unavailable. Please try again shortly.";
   }
   if (/57P03|starting up/i.test(raw)) {
     return "Database is starting up. Wait a moment and retry.";
   }
   if (/Tenant or user not found|XX000/i.test(raw)) {
-    return "Supabase pooler rejected the database username or project ref in DATABASE_URL.";
+    return "Database configuration error. Please contact the workspace administrator.";
   }
-  return raw || "Database request failed.";
+  if (/EROFS|read-only file system|ENOENT|EACCES|EPERM/i.test(raw)) {
+    return "Workspace storage is temporarily unavailable. Please try again shortly.";
+  }
+  return fallback;
 }
 
 export function logServerError(

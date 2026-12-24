@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
+import { resolvePgliteDataDir } from "../../db";
 import { extractStructuredProjectFromDocument } from "../agent/parser";
 import {
   checkRateLimit,
@@ -10,6 +11,7 @@ import {
 } from "../http";
 import {
   getFallbackNoticeReason,
+  inferMimeType,
   sanitizeUntrustedDocumentText,
   validateProjectAndBudget,
 } from "../validation";
@@ -123,12 +125,50 @@ describe("production security and rate-limit helpers", () => {
     }
   });
 
-  it("classifies common Supabase/PostgreSQL errors cleanly", () => {
+  it("sanitizes database and filesystem errors without leaking internal paths", () => {
     expect(classifyDbError(new Error("password authentication failed for user"))).toContain(
       "authentication failed"
     );
-    expect(classifyDbError(new Error("getaddrinfo ENOTFOUND host"))).toContain("paused");
-    expect(classifyDbError(new Error("Tenant or user not found"))).toContain("pooler");
+    expect(classifyDbError(new Error("getaddrinfo ENOTFOUND host"))).toContain("unavailable");
+    expect(classifyDbError(new Error("57P03: starting up"))).toContain("starting up");
+    expect(classifyDbError(new Error("Tenant or user not found"))).toContain(
+      "configuration error"
+    );
+
+    const erofs = classifyDbError(
+      new Error("EROFS: read-only file system, mkdir '/var/task/.pglite-data'")
+    );
+    expect(erofs).not.toContain("/var/task");
+    expect(erofs).not.toContain(".pglite-data");
+    expect(erofs).not.toContain("EROFS");
+    expect(erofs).not.toContain("mkdir");
+
+    const enoent = classifyDbError(
+      new Error("ENOENT: no such file or directory, open 'C:\\secret\\dir\\file.db'")
+    );
+    expect(enoent).not.toContain("C:\\");
+    expect(enoent).not.toContain("secret");
+    expect(enoent).not.toContain("file.db");
+    expect(enoent).not.toContain("ENOENT");
+
+    expect(classifyDbError(new Error("crash at /srv/app/db.ts"), "Safe fallback.")).toBe(
+      "Safe fallback."
+    );
+  });
+
+  it("uses memory:// for PGlite in serverless and test environments", () => {
+    expect(resolvePgliteDataDir({})).toBe("./.pglite-data");
+    expect(resolvePgliteDataDir({ VITEST: "true" })).toBe("memory://");
+    expect(resolvePgliteDataDir({ VERCEL: "1" })).toBe("memory://");
+    expect(resolvePgliteDataDir({ AWS_LAMBDA_FUNCTION_NAME: "fn" })).toBe("memory://");
+  });
+
+  it("normalizes browser MIME quirks for supported upload formats", () => {
+    expect(inferMimeType("bank.csv", "application/vnd.ms-excel")).toBe("text/csv");
+    expect(inferMimeType("photo.jpg", "image/pjpeg")).toBe("image/jpeg");
+    expect(inferMimeType("contract.pdf", "application/x-pdf")).toBe("application/pdf");
+    expect(inferMimeType("scan.webp", "")).toBe("image/webp");
+    expect(inferMimeType("notes.txt", "application/octet-stream")).toBe("text/plain");
   });
 
   it("does not display fallback warning on webhook events", () => {

@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { ensureDbReady } from "@/db";
 import { businessProfiles } from "@/db/schema";
+import { classifyDbError, logServerError } from "@/lib/http";
 import { validateBusinessProfile } from "@/lib/validation";
 
 const profileSchema = z.object({
@@ -25,8 +26,9 @@ export async function GET() {
     const [profile] = await db.select().from(businessProfiles);
     return NextResponse.json({ profile: profile || null });
   } catch (error) {
+    logServerError("api/profile:GET", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to read profile." },
+      { error: classifyDbError(error) },
       { status: 500 }
     );
   }
@@ -92,8 +94,9 @@ export async function PUT(req: NextRequest) {
     const [updated] = await db.select().from(businessProfiles);
     return NextResponse.json({ profile: updated });
   } catch (error) {
+    logServerError("api/profile:PUT", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to save profile." },
+      { error: classifyDbError(error) },
       { status: 500 }
     );
   }

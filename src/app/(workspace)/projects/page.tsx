@@ -73,7 +73,6 @@ export default function ProjectsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Document intake form state (multi-file)
   const [rawText, setRawText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [intakePrompt, setIntakePrompt] = useState(
@@ -82,7 +81,6 @@ export default function ProjectsPage() {
   const [submittingIntake, setSubmittingIntake] = useState(false);
   const [intakeError, setIntakeError] = useState<string | null>(null);
 
-  // Manual project modal state
   const [manualOpen, setManualOpen] = useState(false);
   const [manualForm, setManualForm] = useState(DEFAULT_MANUAL_FORM);
   const [savingManual, setSavingManual] = useState(false);
@@ -252,7 +250,7 @@ export default function ProjectsPage() {
                 id="intake-file"
                 type="file"
                 multiple
-                accept=".pdf,.png,.jpg,.jpeg,.webp,.txt"
+                accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,application/pdf,image/png,image/jpeg,image/webp,text/plain"
                 onChange={(e) => {
                   const picked = Array.from(e.target.files || []);
                   if (picked.length > 0) {
@@ -475,7 +473,6 @@ export default function ProjectsPage() {
         )}
       </section>
 
-      {/* Manual New Project Modal */}
       {manualOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"

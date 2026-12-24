@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { desc, eq } from "drizzle-orm";
 import { ensureDbReady } from "@/db";
 import { approvalGates } from "@/db/schema";
+import { classifyDbError, logServerError } from "@/lib/http";
 
 export async function GET(req: NextRequest) {
   try {
@@ -21,8 +22,9 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ gates });
   } catch (error) {
+    logServerError("api/approvals", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to list approvals." },
+      { error: classifyDbError(error, "Failed to list approvals.") },
       { status: 500 }
     );
   }

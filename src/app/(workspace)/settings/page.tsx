@@ -46,6 +46,7 @@ export default function SettingsPage() {
   const [clientsList, setClientsList] = useState<ClientRow[]>([]);
   const [integrations, setIntegrations] = useState<{
     dbDriver: string;
+    dbEphemeral?: boolean;
     supabaseConfigured: boolean;
     aiLabel: string;
     paymentLabel: string;
@@ -56,7 +57,6 @@ export default function SettingsPage() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMsg, setProfileMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
-  // New client form
   const [clientForm, setClientForm] = useState({
     companyName: "",
     picName: "",
@@ -262,7 +262,6 @@ export default function SettingsPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-12">
-        {/* Business Profile */}
         <section className="rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)] p-5 lg:col-span-7">
           <h2 className="text-sm font-semibold text-[var(--sf-ink)]">
             SME / Freelancer Billing Profile
@@ -440,7 +439,6 @@ export default function SettingsPage() {
           </form>
         </section>
 
-        {/* Integrations Status + Add Client */}
         <div className="space-y-6 lg:col-span-5">
           <section className="rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)] p-5">
             <h2 className="text-sm font-semibold text-[var(--sf-ink)]">
@@ -452,7 +450,9 @@ export default function SettingsPage() {
                 <dd className="font-mono-code font-medium text-[var(--sf-ink)]">
                   {integrations?.dbDriver === "postgres"
                     ? "PostgreSQL (Cloud)"
-                    : "Local PGlite"}
+                    : integrations?.dbEphemeral
+                      ? "Local PGlite (Ephemeral)"
+                      : "Local PGlite"}
                 </dd>
               </div>
               <div className="flex justify-between py-2">
@@ -480,6 +480,11 @@ export default function SettingsPage() {
                 </dd>
               </div>
             </dl>
+            {integrations?.dbEphemeral && (
+              <p className="mt-3 rounded-[var(--sf-radius)] border border-[var(--sf-orange-ink)] bg-[var(--sf-orange-soft)] px-3 py-2 text-xs text-[var(--sf-orange-ink)]">
+                Running on ephemeral in-memory storage because DATABASE_URL is not configured. Add DATABASE_URL and GEMINI_API_KEY in Vercel Project Settings and redeploy for persistent Supabase storage and live PDF/image extraction.
+              </p>
+            )}
           </section>
 
           <section className="rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)] p-5">
@@ -558,7 +563,6 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      {/* Client Directory */}
       <section className="rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)] p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-sm font-semibold text-[var(--sf-ink)]">

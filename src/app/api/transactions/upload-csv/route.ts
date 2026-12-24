@@ -5,6 +5,7 @@ import { bankTransactions } from "@/db/schema";
 import { startAgentRun } from "@/lib/agent/orchestrator";
 import {
   checkRateLimit,
+  classifyDbError,
   getClientIp,
   getRequestBaseUrl,
   logServerError,
@@ -115,7 +116,7 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     logServerError("api/transactions/upload-csv", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "CSV upload failed." },
+      { error: classifyDbError(error, "Failed to process CSV upload.") },
       { status: 500 }
     );
   }

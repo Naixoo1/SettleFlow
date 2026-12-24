@@ -858,7 +858,6 @@ export async function resolveApprovalGate(input: {
     return { ok: true, statusCode: 200, gate: updatedGate, run: updatedRun };
   }
 
-  // APPROVE flow
   const payload = {
     ...gate.payloadJson,
     ...(input.editedPayload || {}),

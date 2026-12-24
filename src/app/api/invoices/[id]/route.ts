@@ -10,6 +10,7 @@ import {
   projects,
 } from "@/db/schema";
 import { todayISODate } from "@/lib/brand";
+import { classifyDbError, logServerError } from "@/lib/http";
 import { computeInvoiceEffectiveStatus } from "@/lib/validation";
 
 export async function GET(
@@ -50,8 +51,9 @@ export async function GET(
       },
     });
   } catch (error) {
+    logServerError("api/invoices/[id]", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to load invoice." },
+      { error: classifyDbError(error, "Failed to load invoice.") },
       { status: 500 }
     );
   }

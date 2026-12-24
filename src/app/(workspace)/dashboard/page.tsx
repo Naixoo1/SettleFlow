@@ -469,7 +469,6 @@ export default function DashboardPage() {
           )}
         </section>
       </div>
-      {/* Recent Approved Payments */}
       <section className="rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)] p-5">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-[var(--sf-ink)]">

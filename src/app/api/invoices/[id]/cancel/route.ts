@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { ensureDbReady } from "@/db";
 import { invoices, milestones } from "@/db/schema";
+import { classifyDbError, logServerError } from "@/lib/http";
 
 export async function POST(
   _req: NextRequest,
@@ -48,8 +49,9 @@ export async function POST(
 
     return NextResponse.json(result);
   } catch (error) {
+    logServerError("api/invoices/[id]/cancel", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to cancel invoice." },
+      { error: classifyDbError(error, "Failed to cancel invoice.") },
       { status: 500 }
     );
   }

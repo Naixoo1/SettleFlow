@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { ensureDbReady } from "@/db";
 import { clients, projects } from "@/db/schema";
-import { logServerError } from "@/lib/http";
+import { classifyDbError, logServerError } from "@/lib/http";
 import { validateClientInput } from "@/lib/validation";
 
 const updateClientSchema = z.object({
@@ -60,7 +60,7 @@ export async function PATCH(
   } catch (error) {
     logServerError("api/clients/[id] PATCH", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to update client." },
+      { error: classifyDbError(error, "Failed to update client.") },
       { status: 500 }
     );
   }
@@ -97,7 +97,7 @@ export async function DELETE(
   } catch (error) {
     logServerError("api/clients/[id] DELETE", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to delete client." },
+      { error: classifyDbError(error, "Failed to delete client.") },
       { status: 500 }
     );
   }

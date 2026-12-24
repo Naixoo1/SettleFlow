@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { desc } from "drizzle-orm";
 import { ensureDbReady } from "@/db";
 import { clients, communications, invoices } from "@/db/schema";
+import { classifyDbError, logServerError } from "@/lib/http";
 
 export async function GET() {
   try {
@@ -25,8 +26,9 @@ export async function GET() {
 
     return NextResponse.json({ communications: enriched });
   } catch (error) {
+    logServerError("api/communications", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to load inbox." },
+      { error: classifyDbError(error, "Failed to load inbox.") },
       { status: 500 }
     );
   }
