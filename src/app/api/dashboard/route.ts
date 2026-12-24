@@ -1,5 +1,5 @@
-import { NextResponse } from "next/server";
-import { desc } from "drizzle-orm";
+import { NextRequest, NextResponse } from "next/server";
+import { desc, eq } from "drizzle-orm";
 import { ensureDbReady, getDbDriverInfo } from "@/db";
 import {
   agentRuns,
@@ -16,8 +16,15 @@ import { classifyDbError, logServerError } from "@/lib/http";
 import { getEmailIntegrationStatus } from "@/lib/integrations/email";
 import { getPaymentIntegrationStatus } from "@/lib/integrations/payment";
 import { computeInvoiceEffectiveStatus } from "@/lib/validation";
+import {
+  finalizeWorkspaceResponse,
+  resolveWorkspaceFromRequest,
+} from "@/lib/workspace";
 
-export async function GET() {
+export const dynamic = "force-dynamic";
+
+export async function GET(req: NextRequest) {
+  const ws = resolveWorkspaceFromRequest(req);
   try {
     const db = await ensureDbReady();
     const today = todayISODate();
@@ -32,14 +39,36 @@ export async function GET() {
       allGates,
       recentRuns,
     ] = await Promise.all([
-      db.select().from(businessProfiles),
-      db.select().from(clients),
-      db.select().from(projects),
-      db.select().from(invoices).orderBy(desc(invoices.createdAt)),
-      db.select().from(bankTransactions),
-      db.select().from(communications),
-      db.select().from(approvalGates).orderBy(desc(approvalGates.createdAt)),
-      db.select().from(agentRuns).orderBy(desc(agentRuns.createdAt)).limit(5),
+      db
+        .select()
+        .from(businessProfiles)
+        .where(eq(businessProfiles.workspaceId, ws.workspaceId)),
+      db.select().from(clients).where(eq(clients.workspaceId, ws.workspaceId)),
+      db.select().from(projects).where(eq(projects.workspaceId, ws.workspaceId)),
+      db
+        .select()
+        .from(invoices)
+        .where(eq(invoices.workspaceId, ws.workspaceId))
+        .orderBy(desc(invoices.createdAt)),
+      db
+        .select()
+        .from(bankTransactions)
+        .where(eq(bankTransactions.workspaceId, ws.workspaceId)),
+      db
+        .select()
+        .from(communications)
+        .where(eq(communications.workspaceId, ws.workspaceId)),
+      db
+        .select()
+        .from(approvalGates)
+        .where(eq(approvalGates.workspaceId, ws.workspaceId))
+        .orderBy(desc(approvalGates.createdAt)),
+      db
+        .select()
+        .from(agentRuns)
+        .where(eq(agentRuns.workspaceId, ws.workspaceId))
+        .orderBy(desc(agentRuns.createdAt))
+        .limit(5),
     ]);
 
     const clientMap = new Map(allClients.map((c) => [c.id, c]));
@@ -124,7 +153,7 @@ export async function GET() {
     ).length;
 
     const profile = allProfiles[0] || null;
-    const { driver, ephemeral } = getDbDriverInfo();
+    const { driver, ephemeral, urlSource, urlReason } = getDbDriverInfo();
     const paymentStatus = getPaymentIntegrationStatus();
     const emailStatus = getEmailIntegrationStatus();
     const hasGemini = Boolean(process.env.GEMINI_API_KEY?.trim());
@@ -133,47 +162,52 @@ export async function GET() {
         process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim()
     );
 
-    return NextResponse.json({
-      kpis: {
-        totalContractValue,
-        collectedAmount,
-        outstandingAmount,
-        overdueAmount,
-        overdueCount,
-        pendingApprovalsCount: pendingGates.length,
-        clientCount: allClients.length,
-        projectCount: allProjects.length,
-        invoiceCount: allInvoices.length,
-        unmatchedTransactionsCount,
-        inboxCount: allComms.length,
-      },
-      statusCounts,
-      statusAmounts,
-      recentPayments,
-      pendingGates: pendingGates.slice(0, 6),
-      recentInvoices: enrichedInvoices.slice(0, 8),
-      recentRuns,
-      profile,
-      integrations: {
-        dbDriver: driver,
-        dbEphemeral: ephemeral,
-        supabaseConfigured,
-        aiMode: hasGemini ? "GEMINI_LIVE" : "LOCAL_FALLBACK",
-        aiLabel: hasGemini
-          ? `Gemini (${process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite"})`
-          : "Local Fallback Parser",
-        paymentMode: paymentStatus.mode,
-        paymentLabel: paymentStatus.label,
-        emailMode: emailStatus.mode,
-        emailLabel: emailStatus.label,
-        profileConfigured: Boolean(profile),
-      },
-    });
+    return finalizeWorkspaceResponse(
+      NextResponse.json({
+        kpis: {
+          totalContractValue,
+          collectedAmount,
+          outstandingAmount,
+          overdueAmount,
+          overdueCount,
+          pendingApprovalsCount: pendingGates.length,
+          clientCount: allClients.length,
+          projectCount: allProjects.length,
+          invoiceCount: allInvoices.length,
+          unmatchedTransactionsCount,
+          inboxCount: allComms.length,
+        },
+        statusCounts,
+        statusAmounts,
+        recentPayments,
+        pendingGates: pendingGates.slice(0, 6),
+        recentInvoices: enrichedInvoices.slice(0, 8),
+        recentRuns,
+        profile,
+        integrations: {
+          dbDriver: driver,
+          dbEphemeral: ephemeral,
+          dbUrlSource: urlSource,
+          dbUrlReason: urlReason,
+          supabaseConfigured,
+          aiMode: hasGemini ? "GEMINI_LIVE" : "LOCAL_FALLBACK",
+          aiLabel: hasGemini
+            ? `Gemini (${process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite"})`
+            : "Local Fallback Parser",
+          paymentMode: paymentStatus.mode,
+          paymentLabel: paymentStatus.label,
+          emailMode: emailStatus.mode,
+          emailLabel: emailStatus.label,
+          profileConfigured: Boolean(profile),
+        },
+      }),
+      ws
+    );
   } catch (error) {
     logServerError("api/dashboard", error);
-    return NextResponse.json(
-      { error: classifyDbError(error) },
-      { status: 500 }
+    return finalizeWorkspaceResponse(
+      NextResponse.json({ error: classifyDbError(error) }, { status: 500 }),
+      ws
     );
   }
 }

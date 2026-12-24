@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { ensureDbReady } from "@/db";
 import {
   agentRuns,
@@ -88,10 +88,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Webhook callback: derive workspace strictly from the target invoice, never cookie.
+    const workspaceId = targetInvoice.workspaceId;
+
     const [client] = await db
       .select()
       .from(clients)
-      .where(eq(clients.id, targetInvoice.clientId));
+      .where(
+        and(
+          eq(clients.id, targetInvoice.clientId),
+          eq(clients.workspaceId, workspaceId)
+        )
+      );
 
     const now = new Date().toISOString();
     const today = todayISODate();
@@ -118,7 +126,12 @@ export async function POST(req: NextRequest) {
       const [existingTx] = await db
         .select()
         .from(bankTransactions)
-        .where(eq(bankTransactions.externalRef, externalRef));
+        .where(
+          and(
+            eq(bankTransactions.externalRef, externalRef),
+            eq(bankTransactions.workspaceId, workspaceId)
+          )
+        );
       if (existingTx) {
         return NextResponse.json(
           {
@@ -157,6 +170,7 @@ export async function POST(req: NextRequest) {
     const match = matches[0];
     await db.insert(bankTransactions).values({
       id: txId,
+      workspaceId,
       externalRef,
       transactionDate: today,
       senderName,
@@ -174,6 +188,7 @@ export async function POST(req: NextRequest) {
     const runId = crypto.randomUUID();
     await db.insert(agentRuns).values({
       id: runId,
+      workspaceId,
       prompt: `Webhook payment received (${formatIDR(amount)}) for ${targetInvoice.invoiceNumber}`,
       sourceFileName: null,
       mode: "WEBHOOK_EVENT",
@@ -196,6 +211,7 @@ export async function POST(req: NextRequest) {
 
     await db.insert(agentSteps).values({
       id: crypto.randomUUID(),
+      workspaceId,
       runId,
       stepIndex: 1,
       stepType: "TOOL_RESULT",
@@ -211,6 +227,7 @@ export async function POST(req: NextRequest) {
     const gateId = crypto.randomUUID();
     await db.insert(approvalGates).values({
       id: gateId,
+      workspaceId,
       runId,
       gateType: "APPLY_RECONCILIATION",
       title: `Approve Payment Settlement: ${targetInvoice.invoiceNumber} (${formatIDR(amount)})`,

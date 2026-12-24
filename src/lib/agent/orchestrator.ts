@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { GoogleGenAI } from "@google/genai";
 import { ensureDbReady } from "@/db";
 import {
@@ -163,6 +163,7 @@ function buildInitialPlan(intents: RunIntents): AgentPlanState {
 
 async function appendAgentStep(params: {
   db: Awaited<ReturnType<typeof ensureDbReady>>;
+  workspaceId: string;
   runId: string;
   stepIndex: number;
   stepType: string;
@@ -175,6 +176,7 @@ async function appendAgentStep(params: {
 }) {
   await params.db.insert(agentSteps).values({
     id: crypto.randomUUID(),
+    workspaceId: params.workspaceId,
     runId: params.runId,
     stepIndex: params.stepIndex,
     stepType: params.stepType,
@@ -198,6 +200,7 @@ function markPlanStep(
 }
 
 export async function startAgentRun(input: {
+  workspaceId: string;
   runId?: string;
   prompt: string;
   fileName?: string | null;
@@ -265,6 +268,7 @@ export async function startAgentRun(input: {
 
   await db.insert(agentRuns).values({
     id: runId,
+    workspaceId: input.workspaceId,
     prompt: input.prompt,
     sourceFileName: input.fileName || null,
     mode: activeMode,
@@ -278,6 +282,7 @@ export async function startAgentRun(input: {
   let stepIndex = 1;
   await appendAgentStep({
     db,
+    workspaceId: input.workspaceId,
     runId,
     stepIndex: stepIndex++,
     stepType: "PLAN",
@@ -292,6 +297,7 @@ export async function startAgentRun(input: {
 
   const ctx: ToolExecutionContext = {
     db,
+    workspaceId: input.workspaceId,
     runId,
     baseUrl: input.baseUrl,
     sourceFileName: input.fileName,
@@ -312,6 +318,7 @@ export async function startAgentRun(input: {
     const start = Date.now();
     await appendAgentStep({
       db,
+      workspaceId: input.workspaceId,
       runId,
       stepIndex: stepIndex++,
       stepType: "TOOL_CALL",
@@ -334,6 +341,7 @@ export async function startAgentRun(input: {
 
     await appendAgentStep({
       db,
+      workspaceId: input.workspaceId,
       runId,
       stepIndex: stepIndex++,
       stepType: "TOOL_RESULT",
@@ -550,6 +558,7 @@ Follow these strict rules:
       activeMode = "LOCAL_FALLBACK";
       await appendAgentStep({
         db,
+        workspaceId: input.workspaceId,
         runId,
         stepIndex: stepIndex++,
         stepType: "THOUGHT",
@@ -625,7 +634,12 @@ Follow these strict rules:
               payloadJson: approvalGates.payloadJson,
             })
             .from(approvalGates)
-            .where(eq(approvalGates.runId, runId));
+            .where(
+              and(
+                eq(approvalGates.runId, runId),
+                eq(approvalGates.workspaceId, input.workspaceId)
+              )
+            );
           const alreadyDraftedMs = extractDraftedGateIds(
             existingGates,
             "ISSUE_AND_SEND_INVOICE",
@@ -672,7 +686,12 @@ Follow these strict rules:
               payloadJson: approvalGates.payloadJson,
             })
             .from(approvalGates)
-            .where(eq(approvalGates.runId, runId));
+            .where(
+              and(
+                eq(approvalGates.runId, runId),
+                eq(approvalGates.workspaceId, input.workspaceId)
+              )
+            );
           const alreadyDrafted = extractDraftedGateIds(
             existingGates,
             "SEND_FOLLOWUP",
@@ -690,7 +709,10 @@ Follow these strict rules:
           markPlanStep(plan, "scan_overdue", "waiting_approval");
         } else {
           const lowerPrompt = input.prompt.toLowerCase();
-          const allOpenInvoices = await db.select().from(invoices);
+          const allOpenInvoices = await db
+            .select()
+            .from(invoices)
+            .where(eq(invoices.workspaceId, input.workspaceId));
           const explicitMatch = allOpenInvoices.find(
             (inv) =>
               !["PAID", "CANCELLED"].includes(inv.status) &&
@@ -731,6 +753,7 @@ Follow these strict rules:
   if (waiting) {
     await appendAgentStep({
       db,
+      workspaceId: input.workspaceId,
       runId,
       stepIndex: stepIndex++,
       stepType: "GATE_PAUSED",
@@ -754,12 +777,15 @@ Follow these strict rules:
       summary,
       updatedAt: new Date().toISOString(),
     })
-    .where(eq(agentRuns.id, runId));
+    .where(
+      and(eq(agentRuns.id, runId), eq(agentRuns.workspaceId, input.workspaceId))
+    );
 
-  return getAgentRunDetails(runId);
+  return getAgentRunDetails(runId, input.workspaceId);
 }
 
 export async function resolveApprovalGate(input: {
+  workspaceId: string;
   gateId: string;
   action: "APPROVE" | "REJECT";
   editedPayload?: Record<string, unknown>;
@@ -777,7 +803,12 @@ export async function resolveApprovalGate(input: {
   const [gate] = await db
     .select()
     .from(approvalGates)
-    .where(eq(approvalGates.id, input.gateId));
+    .where(
+      and(
+        eq(approvalGates.id, input.gateId),
+        eq(approvalGates.workspaceId, input.workspaceId)
+      )
+    );
 
   if (!gate) {
     return { ok: false, statusCode: 404, error: "Approval gate not found." };
@@ -793,12 +824,22 @@ export async function resolveApprovalGate(input: {
   const [run] = await db
     .select()
     .from(agentRuns)
-    .where(eq(agentRuns.id, gate.runId));
+    .where(
+      and(
+        eq(agentRuns.id, gate.runId),
+        eq(agentRuns.workspaceId, input.workspaceId)
+      )
+    );
 
   const existingSteps = await db
     .select()
     .from(agentSteps)
-    .where(eq(agentSteps.runId, gate.runId));
+    .where(
+      and(
+        eq(agentSteps.runId, gate.runId),
+        eq(agentSteps.workspaceId, input.workspaceId)
+      )
+    );
   let stepIndex = existingSteps.length + 1;
   const now = new Date().toISOString();
 
@@ -810,10 +851,16 @@ export async function resolveApprovalGate(input: {
         decisionNotes: input.decisionNotes || "Rejected by user.",
         resolvedAt: now,
       })
-      .where(eq(approvalGates.id, gate.id));
+      .where(
+        and(
+          eq(approvalGates.id, gate.id),
+          eq(approvalGates.workspaceId, input.workspaceId)
+        )
+      );
 
     await appendAgentStep({
       db,
+      workspaceId: input.workspaceId,
       runId: gate.runId,
       stepIndex: stepIndex++,
       stepType: "GATE_RESUMED",
@@ -832,7 +879,12 @@ export async function resolveApprovalGate(input: {
       const remainingPending = await db
         .select()
         .from(approvalGates)
-        .where(eq(approvalGates.runId, run.id));
+        .where(
+          and(
+            eq(approvalGates.runId, run.id),
+            eq(approvalGates.workspaceId, input.workspaceId)
+          )
+        );
       const stillWaiting = remainingPending.some(
         (g) => g.id !== gate.id && g.status === "PENDING"
       );
@@ -847,14 +899,24 @@ export async function resolveApprovalGate(input: {
             : "Gate rejected and workflow stopped cleanly.",
           updatedAt: now,
         })
-        .where(eq(agentRuns.id, run.id));
+        .where(
+          and(
+            eq(agentRuns.id, run.id),
+            eq(agentRuns.workspaceId, input.workspaceId)
+          )
+        );
     }
 
-    const updatedRun = await getAgentRunDetails(gate.runId);
+    const updatedRun = await getAgentRunDetails(gate.runId, input.workspaceId);
     const [updatedGate] = await db
       .select()
       .from(approvalGates)
-      .where(eq(approvalGates.id, gate.id));
+      .where(
+        and(
+          eq(approvalGates.id, gate.id),
+          eq(approvalGates.workspaceId, input.workspaceId)
+        )
+      );
     return { ok: true, statusCode: 200, gate: updatedGate, run: updatedRun };
   }
 
@@ -867,7 +929,10 @@ export async function resolveApprovalGate(input: {
     const draft = payload as unknown as ProjectBudgetDraft & {
       saveBusinessProfile?: boolean;
     };
-    const existingClients = await db.select().from(clients);
+    const existingClients = await db
+      .select()
+      .from(clients)
+      .where(eq(clients.workspaceId, input.workspaceId));
     const validation = validateProjectAndBudget(draft, todayISODate(), existingClients);
 
     if (!validation.valid || !validation.computed) {
@@ -881,7 +946,10 @@ export async function resolveApprovalGate(input: {
 
     // Optional business profile auto-fill only when Settings has no profile yet
     if (draft.saveBusinessProfile && draft.businessProfileCandidate) {
-      const [existingProfile] = await db.select().from(businessProfiles);
+      const [existingProfile] = await db
+        .select()
+        .from(businessProfiles)
+        .where(eq(businessProfiles.workspaceId, input.workspaceId));
       if (!existingProfile) {
         const candidate: BusinessProfileInput = {
           businessName: (draft.businessProfileCandidate.businessName || "").trim(),
@@ -917,6 +985,7 @@ export async function resolveApprovalGate(input: {
         }
         await db.insert(businessProfiles).values({
           id: crypto.randomUUID(),
+          workspaceId: input.workspaceId,
           businessName: candidate.businessName,
           email: candidate.email,
           bankName: candidate.bankName,
@@ -932,6 +1001,13 @@ export async function resolveApprovalGate(input: {
       }
     }
 
+    const explicitExistingClientId = Boolean(
+      input.editedPayload &&
+        "existingClientId" in input.editedPayload &&
+        typeof input.editedPayload.existingClientId === "string" &&
+        input.editedPayload.existingClientId.trim()
+    );
+
     const saved = await db.transaction(async (tx) => {
       // Persist client (respect explicit createSeparateClient toggle)
       let clientId =
@@ -940,8 +1016,22 @@ export async function resolveApprovalGate(input: {
         const [foundClient] = await tx
           .select()
           .from(clients)
-          .where(eq(clients.id, clientId));
-        if (!foundClient) clientId = "";
+          .where(
+            and(
+              eq(clients.id, clientId),
+              eq(clients.workspaceId, input.workspaceId)
+            )
+          );
+        if (!foundClient) {
+          if (explicitExistingClientId) {
+            return {
+              ok: false as const,
+              statusCode: 404,
+              error: "Selected existing client not found.",
+            };
+          }
+          clientId = "";
+        }
       }
 
       if (!clientId && draft.createSeparateClient !== true) {
@@ -955,6 +1045,7 @@ export async function resolveApprovalGate(input: {
         clientId = crypto.randomUUID();
         await tx.insert(clients).values({
           id: clientId,
+          workspaceId: input.workspaceId,
           companyName: draft.client.companyName.trim(),
           picName: draft.client.picName.trim(),
           billingEmail: draft.client.billingEmail.trim(),
@@ -967,6 +1058,7 @@ export async function resolveApprovalGate(input: {
       const projectId = crypto.randomUUID();
       await tx.insert(projects).values({
         id: projectId,
+        workspaceId: input.workspaceId,
         clientId,
         title: draft.projectTitle.trim(),
         description: (draft.description || "").trim(),
@@ -985,6 +1077,7 @@ export async function resolveApprovalGate(input: {
         const unitPrice = Math.round(item.unitPrice);
         await tx.insert(projectItems).values({
           id: crypto.randomUUID(),
+          workspaceId: input.workspaceId,
           projectId,
           name: item.name.trim(),
           quantity: qty,
@@ -1004,6 +1097,7 @@ export async function resolveApprovalGate(input: {
         );
         await tx.insert(milestones).values({
           id: msId,
+          workspaceId: input.workspaceId,
           projectId,
           name: m.name.trim(),
           percentage: Math.round(m.percentage),
@@ -1014,8 +1108,12 @@ export async function resolveApprovalGate(input: {
         });
       }
 
-      return { clientId, projectId, firstMilestoneId };
+      return { ok: true as const, clientId, projectId, firstMilestoneId };
     });
+
+    if (!saved.ok) {
+      return { ok: false, statusCode: saved.statusCode, error: saved.error };
+    }
 
     const { clientId, projectId, firstMilestoneId } = saved;
 
@@ -1027,10 +1125,16 @@ export async function resolveApprovalGate(input: {
         resolvedPayloadJson: payload,
         resolvedAt: now,
       })
-      .where(eq(approvalGates.id, gate.id));
+      .where(
+        and(
+          eq(approvalGates.id, gate.id),
+          eq(approvalGates.workspaceId, input.workspaceId)
+        )
+      );
 
     await appendAgentStep({
       db,
+      workspaceId: input.workspaceId,
       runId: gate.runId,
       stepIndex: stepIndex++,
       stepType: "GATE_RESUMED",
@@ -1049,6 +1153,7 @@ export async function resolveApprovalGate(input: {
       };
       const ctx: ToolExecutionContext = {
         db,
+        workspaceId: input.workspaceId,
         runId: run.id,
         baseUrl: input.baseUrl,
         prompt: run.prompt,
@@ -1060,6 +1165,7 @@ export async function resolveApprovalGate(input: {
         const invRes = await toolPrepareInvoiceDraft(ctx, firstMilestoneId);
         await appendAgentStep({
           db,
+          workspaceId: input.workspaceId,
           runId: run.id,
           stepIndex: stepIndex++,
           stepType: "TOOL_RESULT",
@@ -1088,6 +1194,7 @@ export async function resolveApprovalGate(input: {
         }
         await appendAgentStep({
           db,
+          workspaceId: input.workspaceId,
           runId: run.id,
           stepIndex: stepIndex++,
           stepType: "TOOL_RESULT",
@@ -1101,7 +1208,12 @@ export async function resolveApprovalGate(input: {
       const allGates = await db
         .select()
         .from(approvalGates)
-        .where(eq(approvalGates.runId, run.id));
+        .where(
+          and(
+            eq(approvalGates.runId, run.id),
+            eq(approvalGates.workspaceId, input.workspaceId)
+          )
+        );
       const anyPending = allGates.some((g) => g.status === "PENDING");
       await db
         .update(agentRuns)
@@ -1113,7 +1225,12 @@ export async function resolveApprovalGate(input: {
             : "Project validated and saved.",
           updatedAt: new Date().toISOString(),
         })
-        .where(eq(agentRuns.id, run.id));
+        .where(
+          and(
+            eq(agentRuns.id, run.id),
+            eq(agentRuns.workspaceId, input.workspaceId)
+          )
+        );
     }
   } else if (gate.gateType === "ISSUE_AND_SEND_INVOICE") {
     const projectId = String(payload.projectId || "");
@@ -1138,23 +1255,67 @@ export async function resolveApprovalGate(input: {
 
     // Reserve sequence, verify no duplicate milestone invoice, insert invoice, and mark milestone atomically
     const txRes = await db.transaction(async (tx) => {
-      const existingInvoices = await tx.select().from(invoices);
+      const existingInvoices = await tx
+        .select()
+        .from(invoices)
+        .where(eq(invoices.workspaceId, input.workspaceId));
       const dup = validateInvoiceCreation(milestoneId, existingInvoices);
       if (!dup.valid) {
         return { ok: false as const, statusCode: 422, error: dup.errors[0].message };
       }
 
-      const [client] = await tx.select().from(clients).where(eq(clients.id, clientId));
+      const [client] = await tx
+        .select()
+        .from(clients)
+        .where(
+          and(
+            eq(clients.id, clientId),
+            eq(clients.workspaceId, input.workspaceId)
+          )
+        );
       if (!client) {
         return { ok: false as const, statusCode: 404, error: "Linked client not found." };
       }
 
-      const [project] = await tx.select().from(projects).where(eq(projects.id, projectId));
+      const [project] = await tx
+        .select()
+        .from(projects)
+        .where(
+          and(
+            eq(projects.id, projectId),
+            eq(projects.workspaceId, input.workspaceId)
+          )
+        );
       if (!project) {
         return { ok: false as const, statusCode: 404, error: "Linked project not found." };
       }
 
-      const [profile] = await tx.select().from(businessProfiles);
+      let milestoneRow: typeof milestones.$inferSelect | null = null;
+      if (milestoneId) {
+        const [foundMs] = await tx
+          .select()
+          .from(milestones)
+          .where(
+            and(
+              eq(milestones.id, milestoneId),
+              eq(milestones.workspaceId, input.workspaceId),
+              eq(milestones.projectId, projectId)
+            )
+          );
+        if (!foundMs) {
+          return {
+            ok: false as const,
+            statusCode: 404,
+            error: "Linked milestone not found.",
+          };
+        }
+        milestoneRow = foundMs;
+      }
+
+      const [profile] = await tx
+        .select()
+        .from(businessProfiles)
+        .where(eq(businessProfiles.workspaceId, input.workspaceId));
       const year = new Date().getFullYear();
       const prefix = profile?.invoicePrefix || "INV";
       const seq = profile?.nextInvoiceSeq || existingInvoices.length + 1;
@@ -1164,11 +1325,17 @@ export async function resolveApprovalGate(input: {
         await tx
           .update(businessProfiles)
           .set({ nextInvoiceSeq: seq + 1, updatedAt: now })
-          .where(eq(businessProfiles.id, profile.id));
+          .where(
+            and(
+              eq(businessProfiles.id, profile.id),
+              eq(businessProfiles.workspaceId, input.workspaceId)
+            )
+          );
       }
 
       await tx.insert(invoices).values({
         id: invoiceId,
+        workspaceId: input.workspaceId,
         invoiceNumber,
         projectId,
         milestoneId,
@@ -1190,16 +1357,23 @@ export async function resolveApprovalGate(input: {
         await tx
           .update(milestones)
           .set({ status: "INVOICED" })
-          .where(eq(milestones.id, milestoneId));
+          .where(
+            and(
+              eq(milestones.id, milestoneId),
+              eq(milestones.workspaceId, input.workspaceId)
+            )
+          );
       }
 
       const items = await tx
         .select()
         .from(projectItems)
-        .where(eq(projectItems.projectId, projectId));
-      const msRows = milestoneId
-        ? await tx.select().from(milestones).where(eq(milestones.id, milestoneId))
-        : [];
+        .where(
+          and(
+            eq(projectItems.projectId, projectId),
+            eq(projectItems.workspaceId, input.workspaceId)
+          )
+        );
 
       return {
         ok: true as const,
@@ -1208,7 +1382,7 @@ export async function resolveApprovalGate(input: {
         project,
         profile: profile || null,
         items,
-        milestone: msRows[0] || null,
+        milestone: milestoneRow,
       };
     });
 
@@ -1236,7 +1410,12 @@ export async function resolveApprovalGate(input: {
           paymentProvider: payLink.provider,
           paymentExternalId: payLink.externalId,
         })
-        .where(eq(invoices.id, invoiceId));
+        .where(
+          and(
+            eq(invoices.id, invoiceId),
+            eq(invoices.workspaceId, input.workspaceId)
+          )
+        );
     }
 
     const pdfUrl = `${cleanBase}/api/invoices/${invoiceId}/pdf`;
@@ -1263,6 +1442,7 @@ export async function resolveApprovalGate(input: {
 
     const emailRes = await dispatchCommunication({
       db,
+      workspaceId: input.workspaceId,
       invoiceId,
       clientId,
       toEmail: client.billingEmail,
@@ -1286,10 +1466,16 @@ export async function resolveApprovalGate(input: {
         resolvedPayloadJson: { ...payload, invoiceId, invoiceNumber, dueDate, notes: billingNotes },
         resolvedAt: now,
       })
-      .where(eq(approvalGates.id, gate.id));
+      .where(
+        and(
+          eq(approvalGates.id, gate.id),
+          eq(approvalGates.workspaceId, input.workspaceId)
+        )
+      );
 
     await appendAgentStep({
       db,
+      workspaceId: input.workspaceId,
       runId: gate.runId,
       stepIndex: stepIndex++,
       stepType: "GATE_RESUMED",
@@ -1340,7 +1526,12 @@ export async function resolveApprovalGate(input: {
       const [inv] = await db
         .select()
         .from(invoices)
-        .where(eq(invoices.id, invoiceId));
+        .where(
+          and(
+            eq(invoices.id, invoiceId),
+            eq(invoices.workspaceId, input.workspaceId)
+          )
+        );
       if (!inv) {
         return {
           ok: false,
@@ -1358,9 +1549,29 @@ export async function resolveApprovalGate(input: {
       }
     }
 
+    if (clientId) {
+      const [client] = await db
+        .select({ id: clients.id })
+        .from(clients)
+        .where(
+          and(
+            eq(clients.id, clientId),
+            eq(clients.workspaceId, input.workspaceId)
+          )
+        );
+      if (!client) {
+        return {
+          ok: false,
+          statusCode: 404,
+          error: "Linked client not found.",
+        };
+      }
+    }
+
     const tier = rawTier;
     const emailRes = await dispatchCommunication({
       db,
+      workspaceId: input.workspaceId,
       invoiceId: invoiceId || null,
       clientId: clientId || null,
       toEmail,
@@ -1385,10 +1596,16 @@ export async function resolveApprovalGate(input: {
         },
         resolvedAt: now,
       })
-      .where(eq(approvalGates.id, gate.id));
+      .where(
+        and(
+          eq(approvalGates.id, gate.id),
+          eq(approvalGates.workspaceId, input.workspaceId)
+        )
+      );
 
     await appendAgentStep({
       db,
+      workspaceId: input.workspaceId,
       runId: gate.runId,
       stepIndex: stepIndex++,
       stepType: "GATE_RESUMED",
@@ -1424,7 +1641,12 @@ export async function resolveApprovalGate(input: {
         const [inv] = await tx
           .select()
           .from(invoices)
-          .where(eq(invoices.id, m.matchedInvoiceId!));
+          .where(
+            and(
+              eq(invoices.id, m.matchedInvoiceId!),
+              eq(invoices.workspaceId, input.workspaceId)
+            )
+          );
         if (!inv) {
           return {
             ok: false as const,
@@ -1461,16 +1683,42 @@ export async function resolveApprovalGate(input: {
             status: newStatus,
             paidAt: isFull ? now : inv.paidAt,
           })
-          .where(eq(invoices.id, inv.id));
+          .where(
+            and(
+              eq(invoices.id, inv.id),
+              eq(invoices.workspaceId, input.workspaceId)
+            )
+          );
 
         if (isFull && inv.milestoneId) {
           await tx
             .update(milestones)
             .set({ status: "PAID" })
-            .where(eq(milestones.id, inv.milestoneId));
+            .where(
+              and(
+                eq(milestones.id, inv.milestoneId),
+                eq(milestones.workspaceId, input.workspaceId)
+              )
+            );
         }
 
         if (m.transactionId) {
+          const [bankTx] = await tx
+            .select({ id: bankTransactions.id })
+            .from(bankTransactions)
+            .where(
+              and(
+                eq(bankTransactions.id, m.transactionId),
+                eq(bankTransactions.workspaceId, input.workspaceId)
+              )
+            );
+          if (!bankTx) {
+            return {
+              ok: false as const,
+              statusCode: 404,
+              error: `Bank transaction not found for ${m.externalRef || m.senderName}.`,
+            };
+          }
           await tx
             .update(bankTransactions)
             .set({
@@ -1479,7 +1727,12 @@ export async function resolveApprovalGate(input: {
               discrepancyAmount: discrepancy,
               notes: note,
             })
-            .where(eq(bankTransactions.id, m.transactionId));
+            .where(
+              and(
+                eq(bankTransactions.id, bankTx.id),
+                eq(bankTransactions.workspaceId, input.workspaceId)
+              )
+            );
         }
 
         updatedInvoices.push({
@@ -1508,10 +1761,16 @@ export async function resolveApprovalGate(input: {
         resolvedPayloadJson: { updatedInvoices },
         resolvedAt: now,
       })
-      .where(eq(approvalGates.id, gate.id));
+      .where(
+        and(
+          eq(approvalGates.id, gate.id),
+          eq(approvalGates.workspaceId, input.workspaceId)
+        )
+      );
 
     await appendAgentStep({
       db,
+      workspaceId: input.workspaceId,
       runId: gate.runId,
       stepIndex: stepIndex++,
       stepType: "GATE_RESUMED",
@@ -1526,7 +1785,12 @@ export async function resolveApprovalGate(input: {
     const allGates = await db
       .select()
       .from(approvalGates)
-      .where(eq(approvalGates.runId, run.id));
+      .where(
+        and(
+          eq(approvalGates.runId, run.id),
+          eq(approvalGates.workspaceId, input.workspaceId)
+        )
+      );
     const anyPending = allGates.some((g) => g.status === "PENDING");
     const updatedPlan: AgentPlanState = {
       ...run.planJson,
@@ -1546,43 +1810,66 @@ export async function resolveApprovalGate(input: {
           : "All requested tasks and approvals completed.",
         updatedAt: new Date().toISOString(),
       })
-      .where(eq(agentRuns.id, run.id));
+      .where(
+        and(
+          eq(agentRuns.id, run.id),
+          eq(agentRuns.workspaceId, input.workspaceId)
+        )
+      );
   }
 
-  const updatedRun = await getAgentRunDetails(gate.runId);
+  const updatedRun = await getAgentRunDetails(gate.runId, input.workspaceId);
   const [updatedGate] = await db
     .select()
     .from(approvalGates)
-    .where(eq(approvalGates.id, gate.id));
+    .where(
+      and(
+        eq(approvalGates.id, gate.id),
+        eq(approvalGates.workspaceId, input.workspaceId)
+      )
+    );
 
   return { ok: true, statusCode: 200, gate: updatedGate, run: updatedRun };
 }
 
-export async function getAgentRunDetails(runId: string) {
+export async function getAgentRunDetails(runId: string, workspaceId: string) {
   const db = await ensureDbReady();
-  const [run] = await db.select().from(agentRuns).where(eq(agentRuns.id, runId));
+  const [run] = await db
+    .select()
+    .from(agentRuns)
+    .where(
+      and(eq(agentRuns.id, runId), eq(agentRuns.workspaceId, workspaceId))
+    );
   if (!run) return null;
 
   const steps = await db
     .select()
     .from(agentSteps)
-    .where(eq(agentSteps.runId, runId))
+    .where(
+      and(eq(agentSteps.runId, runId), eq(agentSteps.workspaceId, workspaceId))
+    )
     .orderBy(asc(agentSteps.stepIndex));
 
   const gates = await db
     .select()
     .from(approvalGates)
-    .where(eq(approvalGates.runId, runId))
+    .where(
+      and(
+        eq(approvalGates.runId, runId),
+        eq(approvalGates.workspaceId, workspaceId)
+      )
+    )
     .orderBy(asc(approvalGates.createdAt));
 
   return { run, steps, gates };
 }
 
-export async function listRecentAgentRuns() {
+export async function listRecentAgentRuns(workspaceId: string) {
   const db = await ensureDbReady();
   const runs = await db
     .select()
     .from(agentRuns)
+    .where(eq(agentRuns.workspaceId, workspaceId))
     .orderBy(desc(agentRuns.createdAt))
     .limit(20);
   return runs;

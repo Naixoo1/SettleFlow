@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useWorkspace } from "@/components/WorkspaceContext";
 
 interface BusinessProfileForm {
@@ -47,12 +47,16 @@ export default function SettingsPage() {
   const [integrations, setIntegrations] = useState<{
     dbDriver: string;
     dbEphemeral?: boolean;
+    dbUrlSource?: string | null;
+    dbUrlReason?: "missing" | "placeholder" | "invalid_protocol" | null;
     supabaseConfigured: boolean;
     aiLabel: string;
     paymentLabel: string;
     emailLabel: string;
   } | null>(null);
 
+  const reqSeqRef = useRef(0);
+  const loadedOnceRef = useRef(false);
   const [loading, setLoading] = useState(true);
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMsg, setProfileMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -86,35 +90,77 @@ export default function SettingsPage() {
   }, []);
 
   const loadAll = useCallback(async () => {
-    setLoading(true);
+    const seq = ++reqSeqRef.current;
+    if (!loadedOnceRef.current) setLoading(true);
+    setDirError(null);
     try {
       const [profRes, cliRes, dashRes] = await Promise.all([
-        fetch("/api/profile"),
-        fetch("/api/clients"),
-        fetch("/api/dashboard"),
+        fetch("/api/profile", { cache: "no-store" }),
+        fetch("/api/clients", { cache: "no-store" }),
+        fetch("/api/dashboard", { cache: "no-store" }),
       ]);
+      if (seq !== reqSeqRef.current) return;
+
+      const loadErrors: string[] = [];
+
       if (profRes.ok) {
         const pData = (await profRes.json()) as { profile: BusinessProfileForm | null };
+        if (seq !== reqSeqRef.current) return;
         setProfile(pData.profile || EMPTY_PROFILE);
+      } else {
+        const errBody = (await profRes.json().catch(() => ({}))) as { error?: string };
+        if (seq !== reqSeqRef.current) return;
+        setProfileMsg({
+          type: "err",
+          text: errBody.error || "Failed to load business profile.",
+        });
       }
+
       if (cliRes.ok) {
         const cData = (await cliRes.json()) as { clients: ClientRow[] };
+        if (seq !== reqSeqRef.current) return;
         setClientsList(cData.clients || []);
+      } else {
+        const errBody = (await cliRes.json().catch(() => ({}))) as { error?: string };
+        if (seq !== reqSeqRef.current) return;
+        loadErrors.push(errBody.error || "Failed to load client directory.");
       }
+
       if (dashRes.ok) {
         const dData = (await dashRes.json()) as {
           integrations?: {
             dbDriver: string;
+            dbEphemeral?: boolean;
+            dbUrlSource?: string | null;
+            dbUrlReason?: "missing" | "placeholder" | "invalid_protocol" | null;
             supabaseConfigured: boolean;
             aiLabel: string;
             paymentLabel: string;
             emailLabel: string;
           };
         };
+        if (seq !== reqSeqRef.current) return;
         if (dData.integrations) setIntegrations(dData.integrations);
+      } else {
+        const errBody = (await dashRes.json().catch(() => ({}))) as { error?: string };
+        if (seq !== reqSeqRef.current) return;
+        loadErrors.push(errBody.error || "Failed to load integration status.");
+      }
+
+      if (loadErrors.length > 0) {
+        setDirError(loadErrors.join(" "));
+      }
+    } catch (err) {
+      if (seq === reqSeqRef.current) {
+        setDirError(
+          err instanceof Error ? err.message : "Failed to load settings data."
+        );
       }
     } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) {
+        loadedOnceRef.current = true;
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -156,8 +202,30 @@ export default function SettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...clientForm, allowDuplicate }),
       });
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as { error?: string; client?: ClientRow };
       if (!res.ok) throw new Error(data.error || "Failed to create client.");
+      if (data.client) {
+        const created: ClientRow = {
+          ...data.client,
+          phone: data.client.phone ?? "",
+          address: data.client.address ?? "",
+          projectCount: data.client.projectCount ?? 0,
+          invoiceCount: data.client.invoiceCount ?? 0,
+        };
+        setClientsList((prev) => [
+          created,
+          ...prev.filter((c) => c.id !== created.id),
+        ]);
+        const q = clientSearch.trim().toLowerCase();
+        if (
+          q &&
+          !created.companyName.toLowerCase().includes(q) &&
+          !created.picName.toLowerCase().includes(q) &&
+          !created.billingEmail.toLowerCase().includes(q)
+        ) {
+          setClientSearch("");
+        }
+      }
       setClientForm({
         companyName: "",
         picName: "",
@@ -166,7 +234,6 @@ export default function SettingsPage() {
         address: "",
       });
       setClientMsg({ type: "ok", text: "Client added to directory." });
-      await loadAll();
       triggerRefresh();
     } catch (err) {
       setClientMsg({
@@ -197,8 +264,11 @@ export default function SettingsPage() {
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) throw new Error(data.error || "Failed to update client.");
+      const updated = editingClient;
+      setClientsList((prev) =>
+        prev.map((c) => (c.id === updated.id ? { ...c, ...updated } : c))
+      );
       setEditingClient(null);
-      await loadAll();
       triggerRefresh();
     } catch (err) {
       setEditError(err instanceof Error ? err.message : "Failed to update client.");
@@ -217,8 +287,9 @@ export default function SettingsPage() {
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) throw new Error(data.error || "Failed to delete client.");
+      const deletedId = deleteTarget.id;
+      setClientsList((prev) => prev.filter((c) => c.id !== deletedId));
       setDeleteTarget(null);
-      await loadAll();
       triggerRefresh();
     } catch (err) {
       setDirError(err instanceof Error ? err.message : "Failed to delete client.");
@@ -482,7 +553,13 @@ export default function SettingsPage() {
             </dl>
             {integrations?.dbEphemeral && (
               <p className="mt-3 rounded-[var(--sf-radius)] border border-[var(--sf-orange-ink)] bg-[var(--sf-orange-soft)] px-3 py-2 text-xs text-[var(--sf-orange-ink)]">
-                Running on ephemeral in-memory storage because DATABASE_URL is not configured. Add DATABASE_URL and GEMINI_API_KEY in Vercel Project Settings and redeploy for persistent Supabase storage and live PDF/image extraction.
+                {integrations.dbUrlReason === "missing"
+                  ? "Running on temporary in-memory storage because no database URL variable (DATABASE_URL or POSTGRES_URL) was found in this deployment environment. Add it with Production scope in Vercel Project Settings and redeploy."
+                  : integrations.dbUrlReason === "placeholder"
+                    ? "Running on temporary in-memory storage because the configured database URL still contains a placeholder like [YOUR-PASSWORD]. Replace it in Vercel Project Settings and redeploy."
+                    : integrations.dbUrlReason === "invalid_protocol"
+                      ? "Running on temporary in-memory storage because the configured database URL does not start with postgres:// or postgresql://. Fix it in Vercel Project Settings and redeploy."
+                      : "Running on temporary in-memory storage because no cloud database URL was detected. Set DATABASE_URL or POSTGRES_URL (Production scope) in Vercel Project Settings and redeploy so records and edits persist across pages."}
               </p>
             )}
           </section>
@@ -588,10 +665,12 @@ export default function SettingsPage() {
         )}
 
         {filteredClients.length === 0 ? (
-          <p className="mt-4 text-xs text-[var(--sf-ink-secondary)]">
-            No clients registered yet. Clients are added automatically when you
-            approve extracted projects or via the form above.
-          </p>
+          dirError && clientsList.length === 0 ? null : (
+            <p className="mt-4 text-xs text-[var(--sf-ink-secondary)]">
+              No clients registered yet. Clients are added automatically when you
+              approve extracted projects or via the form above.
+            </p>
+          )
         ) : (
           <div className="mt-4 overflow-x-auto">
             <table className="w-full text-left text-xs">

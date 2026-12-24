@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { formatDate, formatIDR } from "@/lib/brand";
 import { useWorkspace } from "@/components/WorkspaceContext";
@@ -58,22 +58,31 @@ interface DashboardData {
 
 export default function DashboardPage() {
   const { refreshKey, openApprovalsQueue, openCopilotWithPrompt } = useWorkspace();
+  const reqSeqRef = useRef(0);
+  const loadedOnceRef = useRef(false);
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const loadDashboard = useCallback(async () => {
-    setLoading(true);
+    const seq = ++reqSeqRef.current;
+    if (!loadedOnceRef.current) setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/dashboard");
+      const res = await fetch("/api/dashboard", { cache: "no-store" });
       if (!res.ok) throw new Error("Failed to load overview metrics.");
       const body = (await res.json()) as DashboardData;
+      if (seq !== reqSeqRef.current) return;
       setData(body);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to load dashboard.");
+      if (seq === reqSeqRef.current) {
+        setError(err instanceof Error ? err.message : "Unable to load dashboard.");
+      }
     } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) {
+        loadedOnceRef.current = true;
+        setLoading(false);
+      }
     }
   }, []);
 

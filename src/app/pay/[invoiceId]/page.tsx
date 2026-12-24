@@ -56,7 +56,7 @@ export default function PaymentCheckoutPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/invoices/${invoiceId}`);
+      const res = await fetch(`/api/invoices/${invoiceId}`, { cache: "no-store" });
       if (!res.ok) throw new Error("Invoice not found.");
       const data = (await res.json()) as { invoice: CheckoutInvoice };
       setInvoice(data.invoice);

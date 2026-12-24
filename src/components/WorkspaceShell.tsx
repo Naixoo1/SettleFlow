@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { APP_NAME } from "@/lib/brand";
@@ -54,9 +54,11 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
     openApprovalsQueue,
   } = useWorkspace();
 
+  const reqSeqRef = useRef(0);
   const [navOpenMobile, setNavOpenMobile] = useState(false);
   const [clearModalOpen, setClearModalOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [clearError, setClearError] = useState<string | null>(null);
   const [summary, setSummary] = useState<ShellSummary>({
     businessName: null,
     aiLabel: "Local Fallback Parser",
@@ -67,9 +69,10 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   });
 
   const loadSummary = useCallback(async () => {
+    const seq = ++reqSeqRef.current;
     try {
-      const res = await fetch("/api/dashboard");
-      if (!res.ok) return;
+      const res = await fetch("/api/dashboard", { cache: "no-store" });
+      if (!res.ok || seq !== reqSeqRef.current) return;
       const data = (await res.json()) as {
         profile?: { businessName: string } | null;
         integrations?: { aiLabel: string };
@@ -80,6 +83,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
           inboxCount: number;
         };
       };
+      if (seq !== reqSeqRef.current) return;
       setSummary({
         businessName: data.profile?.businessName || null,
         aiLabel: data.integrations?.aiLabel || "Local Fallback Parser",
@@ -95,7 +99,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     void loadSummary();
-  }, [refreshKey, loadSummary]);
+  }, [refreshKey, pathname, loadSummary]);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -103,6 +107,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
         setNavOpenMobile(false);
         setCopilotOpenMobile(false);
         setClearModalOpen(false);
+        setClearError(null);
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -111,12 +116,20 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
 
   async function handleClearAllData() {
     setClearing(true);
+    setClearError(null);
     try {
       const res = await fetch("/api/workspace/clear", { method: "POST" });
-      if (res.ok) {
-        setClearModalOpen(false);
-        triggerRefresh();
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        setClearError(data.error || "Failed to clear workspace data.");
+        return;
       }
+      setClearModalOpen(false);
+      triggerRefresh();
+    } catch (err) {
+      setClearError(
+        err instanceof Error ? err.message : "Failed to clear workspace data."
+      );
     } finally {
       setClearing(false);
     }
@@ -301,7 +314,10 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
 
             <button
               type="button"
-              onClick={() => setClearModalOpen(true)}
+              onClick={() => {
+                setClearError(null);
+                setClearModalOpen(true);
+              }}
               className="inline-flex min-h-[44px] items-center rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-3 text-xs font-medium text-[var(--sf-ink-secondary)] transition-colors hover:bg-[var(--sf-surface-subtle)] hover:text-[var(--sf-ink)]"
             >
               Clear All Data
@@ -357,10 +373,21 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
               invoices, bank transactions, inbox messages, and agent logs from the
               database.
             </p>
+            {clearError && (
+              <p
+                role="alert"
+                className="mt-3 rounded-[var(--sf-radius)] bg-[var(--sf-danger-soft)] px-3 py-2 text-xs text-[var(--sf-danger)]"
+              >
+                {clearError}
+              </p>
+            )}
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setClearModalOpen(false)}
+                onClick={() => {
+                  setClearError(null);
+                  setClearModalOpen(false);
+                }}
                 className="min-h-[44px] rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-4 text-sm font-medium text-[var(--sf-ink)] transition-colors hover:bg-[var(--sf-surface-subtle)]"
               >
                 Cancel

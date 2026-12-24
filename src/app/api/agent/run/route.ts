@@ -9,6 +9,10 @@ import {
   logServerError,
 } from "@/lib/http";
 import { inferMimeType, isValidRunUuid } from "@/lib/validation";
+import {
+  finalizeWorkspaceResponse,
+  resolveWorkspaceFromRequest,
+} from "@/lib/workspace";
 
 export const maxDuration = 60;
 
@@ -26,11 +30,15 @@ const ALLOWED_MIME_TYPES = new Set([
 ]);
 
 export async function POST(req: NextRequest) {
+  const ws = resolveWorkspaceFromRequest(req);
   const rl = checkRateLimit(`agent:${getClientIp(req)}`, 20, 60_000);
   if (!rl.allowed) {
-    return NextResponse.json(
-      { error: "Too many agent requests. Please wait and retry." },
-      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    return finalizeWorkspaceResponse(
+      NextResponse.json(
+        { error: "Too many agent requests. Please wait and retry." },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+      ),
+      ws
     );
   }
   try {
@@ -52,26 +60,35 @@ export async function POST(req: NextRequest) {
       );
 
       if (uploaded.length > MAX_FILES) {
-        return NextResponse.json(
-          { error: `Maximum ${MAX_FILES} files per agent run.` },
-          { status: 400 }
+        return finalizeWorkspaceResponse(
+          NextResponse.json(
+            { error: `Maximum ${MAX_FILES} files per agent run.` },
+            { status: 400 }
+          ),
+          ws
         );
       }
 
       for (const file of uploaded) {
         if (file.size > MAX_FILE_BYTES) {
-          return NextResponse.json(
-            { error: `File "${file.name}" exceeds the 10 MB limit.` },
-            { status: 400 }
+          return finalizeWorkspaceResponse(
+            NextResponse.json(
+              { error: `File "${file.name}" exceeds the 10 MB limit.` },
+              { status: 400 }
+            ),
+            ws
           );
         }
         const mimeType = inferMimeType(file.name, file.type);
         if (!ALLOWED_MIME_TYPES.has(mimeType)) {
-          return NextResponse.json(
-            {
-              error: `Unsupported file type for "${file.name}". Allowed: PDF, PNG, JPG, WEBP, TXT, CSV.`,
-            },
-            { status: 400 }
+          return finalizeWorkspaceResponse(
+            NextResponse.json(
+              {
+                error: `Unsupported file type for "${file.name}". Allowed: PDF, PNG, JPG, WEBP, TXT, CSV.`,
+              },
+              { status: 400 }
+            ),
+            ws
           );
         }
         const arr = await file.arrayBuffer();
@@ -101,29 +118,41 @@ export async function POST(req: NextRequest) {
     }
 
     if (prompt.length > MAX_PROMPT_CHARS) {
-      return NextResponse.json(
-        { error: `Prompt exceeds the ${MAX_PROMPT_CHARS} character limit.` },
-        { status: 400 }
+      return finalizeWorkspaceResponse(
+        NextResponse.json(
+          { error: `Prompt exceeds the ${MAX_PROMPT_CHARS} character limit.` },
+          { status: 400 }
+        ),
+        ws
       );
     }
     if (rawText.length > MAX_RAW_TEXT_CHARS) {
-      return NextResponse.json(
-        { error: `Pasted text exceeds the ${MAX_RAW_TEXT_CHARS} character limit.` },
-        { status: 400 }
+      return finalizeWorkspaceResponse(
+        NextResponse.json(
+          { error: `Pasted text exceeds the ${MAX_RAW_TEXT_CHARS} character limit.` },
+          { status: 400 }
+        ),
+        ws
       );
     }
     if (clientRunId && !isValidRunUuid(clientRunId)) {
-      return NextResponse.json(
-        { error: "Invalid clientRunId format. Expected UUID." },
-        { status: 400 }
+      return finalizeWorkspaceResponse(
+        NextResponse.json(
+          { error: "Invalid clientRunId format. Expected UUID." },
+          { status: 400 }
+        ),
+        ws
       );
     }
 
     const validFiles = files.filter((f) => f.buffer.length > 0);
     if (!prompt && !rawText && validFiles.length === 0) {
-      return NextResponse.json(
-        { error: "Provide an instruction prompt, text, or file to run the agent." },
-        { status: 400 }
+      return finalizeWorkspaceResponse(
+        NextResponse.json(
+          { error: "Provide an instruction prompt, text, or file to run the agent." },
+          { status: 400 }
+        ),
+        ws
       );
     }
 
@@ -131,6 +160,7 @@ export async function POST(req: NextRequest) {
       files.length > 0 ? files.map((f) => f.fileName).join(", ") : null;
 
     const result = await startAgentRun({
+      workspaceId: ws.workspaceId,
       runId: clientRunId,
       prompt: prompt || `Process uploaded file(s): ${joinedNames || "document"}`,
       fileName: joinedNames,
@@ -141,19 +171,28 @@ export async function POST(req: NextRequest) {
       baseUrl: getRequestBaseUrl(req),
     });
 
-    return NextResponse.json(result, { status: 201 });
+    return finalizeWorkspaceResponse(
+      NextResponse.json(result, { status: 201 }),
+      ws
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     if (message.includes("Duplicate runId")) {
-      return NextResponse.json(
-        { error: "Duplicate runId. Retry with a new run." },
-        { status: 409 }
+      return finalizeWorkspaceResponse(
+        NextResponse.json(
+          { error: "Duplicate runId. Retry with a new run." },
+          { status: 409 }
+        ),
+        ws
       );
     }
     logServerError("api/agent/run", error);
-    return NextResponse.json(
-      { error: classifyDbError(error, "Agent run failed. Please try again.") },
-      { status: 500 }
+    return finalizeWorkspaceResponse(
+      NextResponse.json(
+        { error: classifyDbError(error, "Agent run failed. Please try again.") },
+        { status: 500 }
+      ),
+      ws
     );
   }
 }

@@ -75,6 +75,12 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
   const [runNotice, setRunNotice] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const activeRunIdRef = useRef<string | null>(activeRunId);
+  const reqSeqRef = useRef(0);
+
+  useEffect(() => {
+    activeRunIdRef.current = activeRunId;
+  }, [activeRunId]);
 
   const stopPolling = useCallback(() => {
     if (pollRef.current) {
@@ -98,40 +104,65 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
 
   const loadCopilotState = useCallback(
     async (targetRunId?: string | null) => {
+      const seq = ++reqSeqRef.current;
       try {
         const [runsRes, gatesRes] = await Promise.all([
-          fetch("/api/agent/runs"),
-          fetch("/api/approvals"),
+          fetch("/api/agent/runs", { cache: "no-store" }),
+          fetch("/api/approvals", { cache: "no-store" }),
         ]);
+        if (seq !== reqSeqRef.current) return;
+        if (gatesRes.ok) {
+          const gatesData = (await gatesRes.json()) as { gates: ApprovalGateRow[] };
+          if (seq !== reqSeqRef.current) return;
+          setGates(gatesData.gates || []);
+        }
         if (runsRes.ok) {
           const runsData = (await runsRes.json()) as { runs: AgentRunRow[] };
-          setRuns(runsData.runs || []);
-          const chosenId = targetRunId || activeRunId || runsData.runs?.[0]?.id || null;
-          if (chosenId) {
-            const detailRes = await fetch(`/api/agent/runs/${chosenId}`);
+          if (seq !== reqSeqRef.current) return;
+          const runsList = runsData.runs || [];
+          setRuns(runsList);
+          if (runsList.length === 0) {
+            activeRunIdRef.current = null;
+            setCurrentRun(null);
+            setSteps([]);
+            setActiveRunId(null);
+          } else {
+            const currentActive = activeRunIdRef.current;
+            const candidateId = targetRunId ?? currentActive;
+            const hasExplicitTarget = Boolean(targetRunId);
+            const candidateValid =
+              Boolean(candidateId) &&
+              (hasExplicitTarget || runsList.some((r) => r.id === candidateId));
+            const chosenId = candidateValid ? candidateId! : runsList[0].id;
+            const detailRes = await fetch(`/api/agent/runs/${chosenId}`, {
+              cache: "no-store",
+            });
+            if (seq !== reqSeqRef.current) return;
             if (detailRes.ok) {
               const detail = (await detailRes.json()) as {
                 run: AgentRunRow;
                 steps: AgentStepRow[];
               };
+              if (seq !== reqSeqRef.current) return;
               setCurrentRun(detail.run);
               setSteps(detail.steps || []);
-              if (!activeRunId) setActiveRunId(chosenId);
+              if (currentActive !== chosenId) {
+                activeRunIdRef.current = chosenId;
+                setActiveRunId(chosenId);
+              }
+            } else if (!hasExplicitTarget) {
+              activeRunIdRef.current = null;
+              setCurrentRun(null);
+              setSteps([]);
+              setActiveRunId(null);
             }
-          } else {
-            setCurrentRun(null);
-            setSteps([]);
           }
-        }
-        if (gatesRes.ok) {
-          const gatesData = (await gatesRes.json()) as { gates: ApprovalGateRow[] };
-          setGates(gatesData.gates || []);
         }
       } catch {
         // Handled softly; user can trigger another run or refresh
       }
     },
-    [activeRunId, setActiveRunId]
+    [setActiveRunId]
   );
 
   useEffect(() => {
@@ -158,13 +189,14 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
     setRunning(true);
     setRunError(null);
     setRunNotice(null);
+    activeRunIdRef.current = clientRunId;
     setActiveRunId(clientRunId);
     setCopilotTab("trace");
 
     // Poll run steps while POST /api/agent/run runs synchronously on the server
     stopPolling();
     pollRef.current = setInterval(() => {
-      void fetch(`/api/agent/runs/${clientRunId}`)
+      void fetch(`/api/agent/runs/${clientRunId}`, { cache: "no-store" })
         .then(async (r) => {
           if (!r.ok) return;
           const detail = (await r.json()) as {
@@ -208,6 +240,7 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
       }
 
       if (data.run) {
+        activeRunIdRef.current = data.run.id;
         setActiveRunId(data.run.id);
         setCurrentRun(data.run);
         setSteps(data.steps || []);
@@ -215,7 +248,6 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
 
       setPrompt("");
       setSelectedFiles([]);
-      await loadCopilotState(data.run?.id);
       triggerRefresh();
 
       if (data.gates && data.gates.some((g) => g.status === "PENDING")) {
@@ -460,6 +492,7 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
                   value={currentRun?.id || ""}
                   onChange={(e) => {
                     const id = e.target.value;
+                    activeRunIdRef.current = id;
                     setActiveRunId(id);
                     void loadCopilotState(id);
                   }}
@@ -627,8 +660,9 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
                 <ApprovalGateCard
                   key={gate.id}
                   gate={gate}
-                  onResolved={async (runId) => {
-                    await loadCopilotState(runId);
+                  onResolved={(runId) => {
+                    activeRunIdRef.current = runId;
+                    setActiveRunId(runId);
                     triggerRefresh();
                   }}
                 />
@@ -692,7 +726,7 @@ function ApprovalGateCard({
   onResolved,
 }: {
   gate: ApprovalGateRow;
-  onResolved: (runId: string) => Promise<void>;
+  onResolved: (runId: string) => void | Promise<void>;
 }) {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);

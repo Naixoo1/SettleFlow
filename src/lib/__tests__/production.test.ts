@@ -1,7 +1,28 @@
 import crypto from "crypto";
 import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
-import { resolvePgliteDataDir } from "../../db";
+import {
+  getConfiguredDatabaseUrl,
+  getDbDriverInfo,
+  inspectDatabaseUrlConfig,
+  resolvePgliteDataDir,
+} from "../../db";
+import {
+  GET as listClientsRoute,
+  POST as createClientRoute,
+} from "../../app/api/clients/route";
+import {
+  DELETE as deleteClientRoute,
+  PATCH as updateClientRoute,
+} from "../../app/api/clients/[id]/route";
+import {
+  GET as getProfileRoute,
+  PUT as putProfileRoute,
+} from "../../app/api/profile/route";
+import { GET as getDashboardRoute } from "../../app/api/dashboard/route";
+import { GET as listTransactionsRoute } from "../../app/api/transactions/route";
+import { POST as uploadCsvRoute } from "../../app/api/transactions/upload-csv/route";
+import { POST as clearWorkspaceRoute } from "../../app/api/workspace/clear/route";
 import { extractStructuredProjectFromDocument } from "../agent/parser";
 import {
   checkRateLimit,
@@ -161,6 +182,343 @@ describe("production security and rate-limit helpers", () => {
     expect(resolvePgliteDataDir({ VITEST: "true" })).toBe("memory://");
     expect(resolvePgliteDataDir({ VERCEL: "1" })).toBe("memory://");
     expect(resolvePgliteDataDir({ AWS_LAMBDA_FUNCTION_NAME: "fn" })).toBe("memory://");
+  });
+
+  it("resolves Postgres connection strings from Vercel and Supabase env aliases", () => {
+    expect(
+      getConfiguredDatabaseUrl({
+        DATABASE_URL: "postgresql://u:p@host:6543/postgres",
+      })
+    ).toBe("postgresql://u:p@host:6543/postgres");
+    expect(
+      getConfiguredDatabaseUrl({
+        POSTGRES_PRISMA_URL: "postgresql://u:p@prisma-host:6543/postgres",
+        POSTGRES_URL: "postgresql://u:p@pg-host:6543/postgres",
+      })
+    ).toBe("postgresql://u:p@prisma-host:6543/postgres");
+    expect(
+      getConfiguredDatabaseUrl({
+        POSTGRES_URL: "postgresql://u:p@pg-host:6543/postgres",
+      })
+    ).toBe("postgresql://u:p@pg-host:6543/postgres");
+    expect(
+      getConfiguredDatabaseUrl({
+        POSTGRES_URL_NON_POOLING: "postgres://u:p@direct-host:5432/postgres",
+      })
+    ).toBe("postgres://u:p@direct-host:5432/postgres");
+    expect(
+      getConfiguredDatabaseUrl({
+        SUPABASE_DB_URL: "postgresql://u:p@supa-host:6543/postgres",
+      })
+    ).toBe("postgresql://u:p@supa-host:6543/postgres");
+    expect(
+      getConfiguredDatabaseUrl({
+        DATABASE_URL: '"postgresql://u:p@quoted-host:6543/postgres"',
+      })
+    ).toBe("postgresql://u:p@quoted-host:6543/postgres");
+    expect(
+      getConfiguredDatabaseUrl({
+        DATABASE_URL: "'postgresql://u:p@single-quoted:6543/postgres'",
+      })
+    ).toBe("postgresql://u:p@single-quoted:6543/postgres");
+    expect(getConfiguredDatabaseUrl({})).toBeNull();
+    expect(getConfiguredDatabaseUrl({ DATABASE_URL: "   " })).toBeNull();
+    expect(
+      getConfiguredDatabaseUrl({
+        DATABASE_URL: "postgresql://user:[YOUR-PASSWORD]@host:6543/postgres",
+      })
+    ).toBeNull();
+    expect(
+      getConfiguredDatabaseUrl({
+        DATABASE_URL: "https://example.supabase.co",
+      })
+    ).toBeNull();
+    expect(inspectDatabaseUrlConfig({})).toEqual({
+      url: null,
+      source: null,
+      reason: "missing",
+    });
+    expect(
+      inspectDatabaseUrlConfig({
+        DATABASE_URL: "DATABASE_URL=postgresql://u:p@prefixed-host:6543/postgres",
+      })
+    ).toEqual({
+      url: "postgresql://u:p@prefixed-host:6543/postgres",
+      source: "DATABASE_URL",
+      reason: null,
+    });
+    expect(
+      inspectDatabaseUrlConfig({
+        DATABASE_URL: "postgresql://user:[YOUR-PASSWORD]@host:6543/postgres",
+      })
+    ).toEqual({
+      url: null,
+      source: null,
+      reason: "placeholder",
+    });
+    expect(
+      inspectDatabaseUrlConfig({
+        POSTGRES_URL: "https://example.supabase.co",
+      })
+    ).toEqual({
+      url: null,
+      source: null,
+      reason: "invalid_protocol",
+    });
+  });
+
+  it("creates, updates, lists, and deletes a client on shared storage", async () => {
+    expect(getDbDriverInfo().driver).toBe("pglite");
+    const wsHeaders = {
+      Cookie: "settleflow_workspace=11111111-1111-4111-8111-111111111111",
+    };
+
+    const createRes = await createClientRoute(
+      new NextRequest("http://localhost/api/clients", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...wsHeaders },
+        body: JSON.stringify({
+          companyName: "houm",
+          picName: "pics",
+          billingEmail: "g@example.com",
+          phone: "6282134565656767",
+          address: "karawang",
+        }),
+      })
+    );
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      id: string;
+      ok: boolean;
+      client?: { id: string; companyName: string };
+    };
+    expect(created.id).toBeTruthy();
+    expect(created.client?.id).toBe(created.id);
+    expect(created.client?.companyName).toBe("houm");
+
+    const patchRes = await updateClientRoute(
+      new NextRequest(`http://localhost/api/clients/${created.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...wsHeaders },
+        body: JSON.stringify({
+          companyName: "houm updated",
+          picName: "pics",
+          billingEmail: "g@example.com",
+          phone: "6282134565656767",
+          address: "karawang",
+        }),
+      }),
+      { params: Promise.resolve({ id: created.id }) }
+    );
+    expect(patchRes.status).toBe(200);
+    const patched = (await patchRes.json()) as {
+      ok: boolean;
+      client: { companyName: string };
+    };
+    expect(patched.client.companyName).toBe("houm updated");
+
+    const listRes = await listClientsRoute(
+      new NextRequest("http://localhost/api/clients", { headers: wsHeaders })
+    );
+    expect(listRes.status).toBe(200);
+    expect(listRes.headers.get("cache-control")).toContain("no-store");
+    const listed = (await listRes.json()) as {
+      clients: Array<{ id: string; companyName: string }>;
+    };
+    expect(listed.clients.some((c) => c.id === created.id && c.companyName === "houm updated")).toBe(
+      true
+    );
+
+    const deleteRes = await deleteClientRoute(
+      new NextRequest(`http://localhost/api/clients/${created.id}`, {
+        method: "DELETE",
+        headers: wsHeaders,
+      }),
+      { params: Promise.resolve({ id: created.id }) }
+    );
+    expect(deleteRes.status).toBe(200);
+
+    const missingRes = await updateClientRoute(
+      new NextRequest("http://localhost/api/clients/non-existent-id", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...wsHeaders },
+        body: JSON.stringify({
+          companyName: "ghost",
+          picName: "pic",
+          billingEmail: "ghost@example.com",
+        }),
+      }),
+      { params: Promise.resolve({ id: "non-existent-id" }) }
+    );
+    expect(missingRes.status).toBe(404);
+    const missing = (await missingRes.json()) as { error: string };
+    expect(missing.error).toBe("Client not found.");
+  });
+
+  it("isolates profile, clients, CSV imports, and clear actions per workspace cookie", async () => {
+    expect(getDbDriverInfo().driver).toBe("pglite");
+    const wsA = { Cookie: "settleflow_workspace=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" };
+    const wsB = { Cookie: "settleflow_workspace=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" };
+
+    const profA = await putProfileRoute(
+      new NextRequest("http://localhost/api/profile", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", ...wsA },
+        body: JSON.stringify({
+          businessName: "Studio Alpha",
+          email: "alpha@example.test",
+          bankName: "BCA",
+          bankAccountNumber: "1234567890",
+          bankAccountHolder: "Studio Alpha",
+          invoicePrefix: "ALP",
+          nextInvoiceSeq: 1,
+          taxEnabled: true,
+          taxRatePercent: 11,
+        }),
+      })
+    );
+    expect(profA.status).toBe(200);
+
+    const profBRead = await getProfileRoute(
+      new NextRequest("http://localhost/api/profile", { headers: wsB })
+    );
+    expect(profBRead.status).toBe(200);
+    expect(profBRead.headers.get("cache-control")).toContain("no-store");
+    expect(((await profBRead.json()) as { profile: unknown }).profile).toBeNull();
+
+    const profB = await putProfileRoute(
+      new NextRequest("http://localhost/api/profile", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", ...wsB },
+        body: JSON.stringify({
+          businessName: "Studio Beta",
+          email: "beta@example.test",
+          bankName: "Mandiri",
+          bankAccountNumber: "0987654321",
+          bankAccountHolder: "Studio Beta",
+          invoicePrefix: "BET",
+          nextInvoiceSeq: 1,
+          taxEnabled: false,
+          taxRatePercent: 0,
+        }),
+      })
+    );
+    expect(profB.status).toBe(200);
+
+    const profARead = await getProfileRoute(
+      new NextRequest("http://localhost/api/profile", { headers: wsA })
+    );
+    expect(
+      ((await profARead.json()) as { profile: { businessName: string } }).profile.businessName
+    ).toBe("Studio Alpha");
+
+    const cliA = await createClientRoute(
+      new NextRequest("http://localhost/api/clients", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...wsA },
+        body: JSON.stringify({
+          companyName: "Alpha Client",
+          picName: "PIC A",
+          billingEmail: "a@client.test",
+        }),
+      })
+    );
+    expect(cliA.status).toBe(201);
+    const cliAId = ((await cliA.json()) as { id: string }).id;
+
+    const cliBList = await listClientsRoute(
+      new NextRequest("http://localhost/api/clients", { headers: wsB })
+    );
+    expect(((await cliBList.json()) as { clients: unknown[] }).clients).toHaveLength(0);
+
+    const crossPatch = await updateClientRoute(
+      new NextRequest(`http://localhost/api/clients/${cliAId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...wsB },
+        body: JSON.stringify({
+          companyName: "Hijack",
+          picName: "PIC B",
+          billingEmail: "b@client.test",
+        }),
+      }),
+      { params: Promise.resolve({ id: cliAId }) }
+    );
+    expect(crossPatch.status).toBe(404);
+
+    const crossDelete = await deleteClientRoute(
+      new NextRequest(`http://localhost/api/clients/${cliAId}`, {
+        method: "DELETE",
+        headers: wsB,
+      }),
+      { params: Promise.resolve({ id: cliAId }) }
+    );
+    expect(crossDelete.status).toBe(404);
+
+    const csvPayload = [
+      "date,sender_name,description,amount,reference",
+      "2026-12-24,Shared Sender,Payment Test,100000,REF-SHARED-001",
+    ].join("\n");
+
+    const csvA = await uploadCsvRoute(
+      new NextRequest("http://localhost/api/transactions/upload-csv", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...wsA },
+        body: JSON.stringify({ csvText: csvPayload, reconcile: false }),
+      })
+    );
+    expect(csvA.status).toBe(200);
+    expect(((await csvA.json()) as { insertedCount: number }).insertedCount).toBe(1);
+
+    const csvB = await uploadCsvRoute(
+      new NextRequest("http://localhost/api/transactions/upload-csv", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...wsB },
+        body: JSON.stringify({ csvText: csvPayload, reconcile: false }),
+      })
+    );
+    expect(csvB.status).toBe(200);
+    expect(((await csvB.json()) as { insertedCount: number }).insertedCount).toBe(1);
+
+    const txB = await listTransactionsRoute(
+      new NextRequest("http://localhost/api/transactions", { headers: wsB })
+    );
+    expect(txB.headers.get("cache-control")).toContain("no-store");
+    expect(((await txB.json()) as { transactions: unknown[] }).transactions).toHaveLength(1);
+
+    const dashA = await getDashboardRoute(
+      new NextRequest("http://localhost/api/dashboard", { headers: wsA })
+    );
+    expect(dashA.headers.get("cache-control")).toContain("no-store");
+
+    const clearA = await clearWorkspaceRoute(
+      new NextRequest("http://localhost/api/workspace/clear", {
+        method: "POST",
+        headers: wsA,
+      })
+    );
+    expect(clearA.status).toBe(200);
+
+    const profBAfterClear = await getProfileRoute(
+      new NextRequest("http://localhost/api/profile", { headers: wsB })
+    );
+    expect(
+      ((await profBAfterClear.json()) as { profile: { businessName: string } }).profile
+        .businessName
+    ).toBe("Studio Beta");
+
+    const txBAfterClear = await listTransactionsRoute(
+      new NextRequest("http://localhost/api/transactions", { headers: wsB })
+    );
+    expect(
+      ((await txBAfterClear.json()) as { transactions: unknown[] }).transactions
+    ).toHaveLength(1);
+
+    await clearWorkspaceRoute(
+      new NextRequest("http://localhost/api/workspace/clear", {
+        method: "POST",
+        headers: wsB,
+      })
+    );
   });
 
   it("normalizes browser MIME quirks for supported upload formats", () => {

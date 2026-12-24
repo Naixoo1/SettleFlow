@@ -34,7 +34,7 @@ export async function createPaymentLink(input: {
   if (midtransKey) {
     try {
       const auth = Buffer.from(`${midtransKey}:`).toString("base64");
-      const orderId = `${input.invoiceNumber.replace(/[^A-Za-z0-9_-]/g, "-")}-${Date.now()}`;
+      const orderId = `${input.invoiceNumber.replace(/[^A-Za-z0-9_-]/g, "-")}-${input.invoiceId.slice(0, 8)}-${Date.now()}`;
       const res = await fetch("https://api.sandbox.midtrans.com/v1/payment-links", {
         method: "POST",
         headers: {
@@ -85,7 +85,7 @@ export async function createPaymentLink(input: {
   if (xenditKey) {
     try {
       const auth = Buffer.from(`${xenditKey}:`).toString("base64");
-      const externalId = `${input.invoiceNumber.replace(/[^A-Za-z0-9_-]/g, "-")}-${Date.now()}`;
+      const externalId = `${input.invoiceNumber.replace(/[^A-Za-z0-9_-]/g, "-")}-${input.invoiceId.slice(0, 8)}-${Date.now()}`;
       const res = await fetch("https://api.xendit.co/v2/invoices", {
         method: "POST",
         headers: {

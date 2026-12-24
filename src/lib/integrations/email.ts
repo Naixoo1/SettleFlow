@@ -16,6 +16,7 @@ export function getEmailIntegrationStatus(): {
 
 export async function dispatchCommunication(input: {
   db: AppDb;
+  workspaceId: string;
   invoiceId?: string | null;
   clientId?: string | null;
   toEmail: string;
@@ -72,6 +73,7 @@ export async function dispatchCommunication(input: {
 
   await input.db.insert(communications).values({
     id,
+    workspaceId: input.workspaceId,
     invoiceId: input.invoiceId ?? null,
     clientId: input.clientId ?? null,
     toEmail: input.toEmail,

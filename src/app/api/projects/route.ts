@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { ensureDbReady } from "@/db";
 import {
@@ -17,6 +17,12 @@ import {
   validateClientInput,
   validateProjectAndBudget,
 } from "@/lib/validation";
+import {
+  finalizeWorkspaceResponse,
+  resolveWorkspaceFromRequest,
+} from "@/lib/workspace";
+
+export const dynamic = "force-dynamic";
 
 const createProjectSchema = z.object({
   existingClientId: z.string().nullable().optional(),
@@ -48,17 +54,32 @@ const createProjectSchema = z.object({
   ),
 });
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const ws = resolveWorkspaceFromRequest(req);
   try {
     const db = await ensureDbReady();
     const today = todayISODate();
     const [allProjects, allClients, allItems, allMilestones, allInvoices] =
       await Promise.all([
-        db.select().from(projects).orderBy(desc(projects.createdAt)),
-        db.select().from(clients),
-        db.select().from(projectItems),
-        db.select().from(milestones).orderBy(asc(milestones.sortOrder)),
-        db.select().from(invoices),
+        db
+          .select()
+          .from(projects)
+          .where(eq(projects.workspaceId, ws.workspaceId))
+          .orderBy(desc(projects.createdAt)),
+        db.select().from(clients).where(eq(clients.workspaceId, ws.workspaceId)),
+        db
+          .select()
+          .from(projectItems)
+          .where(eq(projectItems.workspaceId, ws.workspaceId)),
+        db
+          .select()
+          .from(milestones)
+          .where(eq(milestones.workspaceId, ws.workspaceId))
+          .orderBy(asc(milestones.sortOrder)),
+        db
+          .select()
+          .from(invoices)
+          .where(eq(invoices.workspaceId, ws.workspaceId)),
       ]);
 
     const clientMap = new Map(allClients.map((c) => [c.id, c]));
@@ -93,29 +114,42 @@ export async function GET() {
       };
     });
 
-    return NextResponse.json({ projects: enriched });
+    return finalizeWorkspaceResponse(
+      NextResponse.json({ projects: enriched }),
+      ws
+    );
   } catch (error) {
     logServerError("api/projects:GET", error);
-    return NextResponse.json(
-      { error: classifyDbError(error, "Failed to list projects.") },
-      { status: 500 }
+    return finalizeWorkspaceResponse(
+      NextResponse.json(
+        { error: classifyDbError(error, "Failed to list projects.") },
+        { status: 500 }
+      ),
+      ws
     );
   }
 }
 
 export async function POST(req: NextRequest) {
+  const ws = resolveWorkspaceFromRequest(req);
   try {
     const db = await ensureDbReady();
     const json = await req.json();
     const parsed = createProjectSchema.safeParse(json);
     if (!parsed.success) {
-      return NextResponse.json(
-        { error: "Invalid project payload.", issues: parsed.error.issues },
-        { status: 400 }
+      return finalizeWorkspaceResponse(
+        NextResponse.json(
+          { error: "Invalid project payload.", issues: parsed.error.issues },
+          { status: 400 }
+        ),
+        ws
       );
     }
 
-    const existingClients = await db.select().from(clients);
+    const existingClients = await db
+      .select()
+      .from(clients)
+      .where(eq(clients.workspaceId, ws.workspaceId));
     const draft = {
       ...parsed.data,
       items: parsed.data.items.map((it) => ({
@@ -130,9 +164,12 @@ export async function POST(req: NextRequest) {
       existingClients
     );
     if (!validation.valid || !validation.computed) {
-      return NextResponse.json(
-        { error: validation.errors[0].message, validation },
-        { status: 422 }
+      return finalizeWorkspaceResponse(
+        NextResponse.json(
+          { error: validation.errors[0].message, validation },
+          { status: 422 }
+        ),
+        ws
       );
     }
 
@@ -141,7 +178,15 @@ export async function POST(req: NextRequest) {
     await db.transaction(async (tx) => {
       let clientId = parsed.data.existingClientId || "";
       if (clientId) {
-        const [found] = await tx.select().from(clients).where(eq(clients.id, clientId));
+        const [found] = await tx
+          .select()
+          .from(clients)
+          .where(
+            and(
+              eq(clients.id, clientId),
+              eq(clients.workspaceId, ws.workspaceId)
+            )
+          );
         if (!found) clientId = "";
       }
       if (!clientId) {
@@ -152,6 +197,7 @@ export async function POST(req: NextRequest) {
           clientId = crypto.randomUUID();
           await tx.insert(clients).values({
             id: clientId,
+            workspaceId: ws.workspaceId,
             companyName: draft.client.companyName.trim(),
             picName: draft.client.picName.trim(),
             billingEmail: draft.client.billingEmail.trim(),
@@ -164,6 +210,7 @@ export async function POST(req: NextRequest) {
 
       await tx.insert(projects).values({
         id: projectId,
+        workspaceId: ws.workspaceId,
         clientId,
         title: draft.projectTitle.trim(),
         description: draft.description.trim(),
@@ -179,6 +226,7 @@ export async function POST(req: NextRequest) {
       for (const item of draft.items) {
         await tx.insert(projectItems).values({
           id: crypto.randomUUID(),
+          workspaceId: ws.workspaceId,
           projectId,
           name: item.name.trim(),
           quantity: Math.round(item.quantity),
@@ -192,6 +240,7 @@ export async function POST(req: NextRequest) {
         const m = draft.milestones[i];
         await tx.insert(milestones).values({
           id: crypto.randomUUID(),
+          workspaceId: ws.workspaceId,
           projectId,
           name: m.name.trim(),
           percentage: Math.round(m.percentage),
@@ -203,12 +252,18 @@ export async function POST(req: NextRequest) {
       }
     });
 
-    return NextResponse.json({ id: projectId, ok: true }, { status: 201 });
+    return finalizeWorkspaceResponse(
+      NextResponse.json({ id: projectId, ok: true }, { status: 201 }),
+      ws
+    );
   } catch (error) {
     logServerError("api/projects", error);
-    return NextResponse.json(
-      { error: classifyDbError(error, "Failed to create project.") },
-      { status: 500 }
+    return finalizeWorkspaceResponse(
+      NextResponse.json(
+        { error: classifyDbError(error, "Failed to create project.") },
+        { status: 500 }
+      ),
+      ws
     );
   }
 }

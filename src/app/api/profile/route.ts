@@ -1,11 +1,17 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { ensureDbReady } from "@/db";
 import { businessProfiles } from "@/db/schema";
 import { classifyDbError, logServerError } from "@/lib/http";
 import { validateBusinessProfile } from "@/lib/validation";
+import {
+  finalizeWorkspaceResponse,
+  resolveWorkspaceFromRequest,
+} from "@/lib/workspace";
+
+export const dynamic = "force-dynamic";
 
 const profileSchema = z.object({
   businessName: z.string(),
@@ -20,41 +26,58 @@ const profileSchema = z.object({
   address: z.string().optional().default(""),
 });
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const ws = resolveWorkspaceFromRequest(req);
   try {
     const db = await ensureDbReady();
-    const [profile] = await db.select().from(businessProfiles);
-    return NextResponse.json({ profile: profile || null });
+    const [profile] = await db
+      .select()
+      .from(businessProfiles)
+      .where(eq(businessProfiles.workspaceId, ws.workspaceId));
+    return finalizeWorkspaceResponse(
+      NextResponse.json({ profile: profile || null }),
+      ws
+    );
   } catch (error) {
     logServerError("api/profile:GET", error);
-    return NextResponse.json(
-      { error: classifyDbError(error) },
-      { status: 500 }
+    return finalizeWorkspaceResponse(
+      NextResponse.json({ error: classifyDbError(error) }, { status: 500 }),
+      ws
     );
   }
 }
 
 export async function PUT(req: NextRequest) {
+  const ws = resolveWorkspaceFromRequest(req);
   try {
     const db = await ensureDbReady();
     const json = await req.json();
     const parsed = profileSchema.safeParse(json);
     if (!parsed.success) {
-      return NextResponse.json(
-        { error: "Invalid profile payload.", issues: parsed.error.issues },
-        { status: 400 }
+      return finalizeWorkspaceResponse(
+        NextResponse.json(
+          { error: "Invalid profile payload.", issues: parsed.error.issues },
+          { status: 400 }
+        ),
+        ws
       );
     }
 
     const validation = validateBusinessProfile(parsed.data);
     if (!validation.valid) {
-      return NextResponse.json(
-        { error: validation.errors[0].message, validation },
-        { status: 422 }
+      return finalizeWorkspaceResponse(
+        NextResponse.json(
+          { error: validation.errors[0].message, validation },
+          { status: 422 }
+        ),
+        ws
       );
     }
 
-    const [existing] = await db.select().from(businessProfiles);
+    const [existing] = await db
+      .select()
+      .from(businessProfiles)
+      .where(eq(businessProfiles.workspaceId, ws.workspaceId));
     const now = new Date().toISOString();
 
     if (existing) {
@@ -73,10 +96,16 @@ export async function PUT(req: NextRequest) {
           address: parsed.data.address.trim(),
           updatedAt: now,
         })
-        .where(eq(businessProfiles.id, existing.id));
+        .where(
+          and(
+            eq(businessProfiles.id, existing.id),
+            eq(businessProfiles.workspaceId, ws.workspaceId)
+          )
+        );
     } else {
       await db.insert(businessProfiles).values({
         id: crypto.randomUUID(),
+        workspaceId: ws.workspaceId,
         businessName: parsed.data.businessName.trim(),
         email: parsed.data.email.trim(),
         bankName: parsed.data.bankName.trim(),
@@ -91,13 +120,19 @@ export async function PUT(req: NextRequest) {
       });
     }
 
-    const [updated] = await db.select().from(businessProfiles);
-    return NextResponse.json({ profile: updated });
+    const [updated] = await db
+      .select()
+      .from(businessProfiles)
+      .where(eq(businessProfiles.workspaceId, ws.workspaceId));
+    return finalizeWorkspaceResponse(
+      NextResponse.json({ profile: updated }),
+      ws
+    );
   } catch (error) {
     logServerError("api/profile:PUT", error);
-    return NextResponse.json(
-      { error: classifyDbError(error) },
-      { status: 500 }
+    return finalizeWorkspaceResponse(
+      NextResponse.json({ error: classifyDbError(error) }, { status: 500 }),
+      ws
     );
   }
 }

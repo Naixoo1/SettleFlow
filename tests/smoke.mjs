@@ -50,22 +50,56 @@ assert.equal(hugeCsv.status, 400, "Expected 400 for oversized CSV");
 
 if (!READ_ONLY) {
   const unique = Date.now();
-  const createClient = await req("/api/clients", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      companyName: `Smoke Client ${unique}`,
-      picName: "Smoke PIC",
-      billingEmail: `smoke-${unique}@example.test`,
-    }),
-  });
-  assert.equal(createClient.status, 201, `Client create failed: ${createClient.text}`);
-  const clientId = createClient.json.id;
+  const wsACookie = "settleflow_workspace=11111111-1111-4111-8111-111111111112";
+  const wsBCookie = "settleflow_workspace=22222222-2222-4222-8222-222222222223";
 
   try {
+    const createClient = await req("/api/clients", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: wsACookie },
+      body: JSON.stringify({
+        companyName: `Smoke Client ${unique}`,
+        picName: "Smoke PIC",
+        billingEmail: `smoke-${unique}@example.test`,
+      }),
+    });
+    assert.equal(createClient.status, 201, `Client create failed: ${createClient.text}`);
+    assert.ok(createClient.json?.client?.id, "Expected full client payload on POST /api/clients");
+    const clientId = createClient.json.id;
+
+    const listA = await req("/api/clients", { headers: { Cookie: wsACookie } });
+    assert.equal(listA.status, 200, `Client list A failed: ${listA.text}`);
+    assert.ok(
+      (listA.headers.get("cache-control") || "").includes("no-store"),
+      "Expected Cache-Control: no-store on GET /api/clients"
+    );
+    assert.ok(
+      listA.json.clients.some((c) => c.id === clientId),
+      "Expected newly created client in workspace A list"
+    );
+
+    const listB = await req("/api/clients", { headers: { Cookie: wsBCookie } });
+    assert.equal(listB.status, 200, `Client list B failed: ${listB.text}`);
+    assert.equal(
+      listB.json.clients.some((c) => c.id === clientId),
+      false,
+      "Workspace B must not see workspace A client"
+    );
+
+    const crossPatch = await req(`/api/clients/${clientId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: wsBCookie },
+      body: JSON.stringify({
+        companyName: `Cross Patch ${unique}`,
+        picName: "PIC B",
+        billingEmail: `cross-${unique}@example.test`,
+      }),
+    });
+    assert.equal(crossPatch.status, 404, "Workspace B PATCH on workspace A client must return 404");
+
     const patchClient = await req(`/api/clients/${clientId}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Cookie: wsACookie },
       body: JSON.stringify({
         companyName: `Smoke Client Updated ${unique}`,
         picName: "Smoke PIC 2",
@@ -73,9 +107,35 @@ if (!READ_ONLY) {
       }),
     });
     assert.equal(patchClient.status, 200, `Client patch failed: ${patchClient.text}`);
-  } finally {
-    const delClient = await req(`/api/clients/${clientId}`, { method: "DELETE" });
+
+    const csvPayload = [
+      "date,sender_name,description,amount,reference",
+      `2026-12-24,Smoke Sender,Smoke CSV ${unique},125000,SMOKE-REF-${unique}`,
+    ].join("\n");
+    const csvA = await req("/api/transactions/upload-csv", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: wsACookie },
+      body: JSON.stringify({ csvText: csvPayload, reconcile: false }),
+    });
+    assert.equal(csvA.status, 200, `CSV A failed: ${csvA.text}`);
+    assert.equal(csvA.json?.insertedCount, 1, "Expected 1 inserted row for workspace A");
+
+    const csvB = await req("/api/transactions/upload-csv", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: wsBCookie },
+      body: JSON.stringify({ csvText: csvPayload, reconcile: false }),
+    });
+    assert.equal(csvB.status, 200, `CSV B failed: ${csvB.text}`);
+    assert.equal(csvB.json?.insertedCount, 1, "Expected 1 inserted row for workspace B");
+
+    const delClient = await req(`/api/clients/${clientId}`, {
+      method: "DELETE",
+      headers: { Cookie: wsACookie },
+    });
     assert.equal(delClient.status, 200, `Client delete failed: ${delClient.text}`);
+  } finally {
+    await req("/api/workspace/clear", { method: "POST", headers: { Cookie: wsACookie } });
+    await req("/api/workspace/clear", { method: "POST", headers: { Cookie: wsBCookie } });
   }
 }
 

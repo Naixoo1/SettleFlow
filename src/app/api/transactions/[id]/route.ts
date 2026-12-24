@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { ensureDbReady } from "@/db";
 import { bankTransactions } from "@/db/schema";
 import { classifyDbError, logServerError } from "@/lib/http";
+import {
+  finalizeWorkspaceResponse,
+  resolveWorkspaceFromRequest,
+} from "@/lib/workspace";
 
 const patchSchema = z.object({
   action: z.enum(["IGNORE", "RESTORE"]),
@@ -13,14 +17,18 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const ws = resolveWorkspaceFromRequest(req);
   try {
     const { id } = await context.params;
     const json = await req.json();
     const parsed = patchSchema.safeParse(json);
     if (!parsed.success) {
-      return NextResponse.json(
-        { error: "Invalid action. Expected IGNORE or RESTORE." },
-        { status: 400 }
+      return finalizeWorkspaceResponse(
+        NextResponse.json(
+          { error: "Invalid action. Expected IGNORE or RESTORE." },
+          { status: 400 }
+        ),
+        ws
       );
     }
 
@@ -28,17 +36,28 @@ export async function PATCH(
     const [tx] = await db
       .select()
       .from(bankTransactions)
-      .where(eq(bankTransactions.id, id));
+      .where(
+        and(
+          eq(bankTransactions.id, id),
+          eq(bankTransactions.workspaceId, ws.workspaceId)
+        )
+      );
     if (!tx) {
-      return NextResponse.json(
-        { error: "Transaction not found." },
-        { status: 404 }
+      return finalizeWorkspaceResponse(
+        NextResponse.json(
+          { error: "Transaction not found." },
+          { status: 404 }
+        ),
+        ws
       );
     }
     if (tx.reconciliationStatus === "APPROVED") {
-      return NextResponse.json(
-        { error: "Cannot ignore or restore an already approved transaction." },
-        { status: 422 }
+      return finalizeWorkspaceResponse(
+        NextResponse.json(
+          { error: "Cannot ignore or restore an already approved transaction." },
+          { status: 422 }
+        ),
+        ws
       );
     }
 
@@ -51,7 +70,12 @@ export async function PATCH(
           discrepancyAmount: 0,
           notes: "Ignored by user (non-invoice transaction).",
         })
-        .where(eq(bankTransactions.id, id));
+        .where(
+          and(
+            eq(bankTransactions.id, id),
+            eq(bankTransactions.workspaceId, ws.workspaceId)
+          )
+        );
     } else {
       await db
         .update(bankTransactions)
@@ -59,15 +83,23 @@ export async function PATCH(
           reconciliationStatus: "UNMATCHED",
           notes: "",
         })
-        .where(eq(bankTransactions.id, id));
+        .where(
+          and(
+            eq(bankTransactions.id, id),
+            eq(bankTransactions.workspaceId, ws.workspaceId)
+          )
+        );
     }
 
-    return NextResponse.json({ ok: true });
+    return finalizeWorkspaceResponse(NextResponse.json({ ok: true }), ws);
   } catch (error) {
     logServerError("api/transactions/[id]", error);
-    return NextResponse.json(
-      { error: classifyDbError(error, "Failed to update transaction.") },
-      { status: 500 }
+    return finalizeWorkspaceResponse(
+      NextResponse.json(
+        { error: classifyDbError(error, "Failed to update transaction.") },
+        { status: 500 }
+      ),
+      ws
     );
   }
 }

@@ -1,19 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { ensureDbReady } from "@/db";
 import { invoices, milestones } from "@/db/schema";
 import { classifyDbError, logServerError } from "@/lib/http";
+import {
+  finalizeWorkspaceResponse,
+  resolveWorkspaceFromRequest,
+} from "@/lib/workspace";
 
 export async function POST(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const ws = resolveWorkspaceFromRequest(req);
   try {
     const { id } = await context.params;
     const db = await ensureDbReady();
 
     const result = await db.transaction(async (tx) => {
-      const [inv] = await tx.select().from(invoices).where(eq(invoices.id, id));
+      const [inv] = await tx
+        .select()
+        .from(invoices)
+        .where(
+          and(eq(invoices.id, id), eq(invoices.workspaceId, ws.workspaceId))
+        );
       if (!inv) {
         return { ok: false as const, status: 404, error: "Invoice not found." };
       }
@@ -31,28 +41,41 @@ export async function POST(
       await tx
         .update(invoices)
         .set({ status: "CANCELLED" })
-        .where(eq(invoices.id, inv.id));
+        .where(
+          and(eq(invoices.id, inv.id), eq(invoices.workspaceId, ws.workspaceId))
+        );
 
       if (inv.milestoneId) {
         await tx
           .update(milestones)
           .set({ status: "PENDING" })
-          .where(eq(milestones.id, inv.milestoneId));
+          .where(
+            and(
+              eq(milestones.id, inv.milestoneId),
+              eq(milestones.workspaceId, ws.workspaceId)
+            )
+          );
       }
 
       return { ok: true as const, invoiceNumber: inv.invoiceNumber, milestoneId: inv.milestoneId };
     });
 
     if (!result.ok) {
-      return NextResponse.json({ error: result.error }, { status: result.status });
+      return finalizeWorkspaceResponse(
+        NextResponse.json({ error: result.error }, { status: result.status }),
+        ws
+      );
     }
 
-    return NextResponse.json(result);
+    return finalizeWorkspaceResponse(NextResponse.json(result), ws);
   } catch (error) {
     logServerError("api/invoices/[id]/cancel", error);
-    return NextResponse.json(
-      { error: classifyDbError(error, "Failed to cancel invoice.") },
-      { status: 500 }
+    return finalizeWorkspaceResponse(
+      NextResponse.json(
+        { error: classifyDbError(error, "Failed to cancel invoice.") },
+        { status: 500 }
+      ),
+      ws
     );
   }
 }

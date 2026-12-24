@@ -1,8 +1,13 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { ensureDbReady } from "@/db";
 import { classifyDbError, logServerError } from "@/lib/http";
+import {
+  finalizeWorkspaceResponse,
+  resolveWorkspaceFromRequest,
+} from "@/lib/workspace";
 
-export async function POST() {
+export async function POST(req: NextRequest) {
+  const ws = resolveWorkspaceFromRequest(req);
   try {
     await ensureDbReady();
     const res = NextResponse.json({ ok: true });
@@ -13,17 +18,20 @@ export async function POST() {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
     });
-    return res;
+    return finalizeWorkspaceResponse(res, ws);
   } catch (error) {
     logServerError("api/workspace/access", error);
-    return NextResponse.json(
-      {
-        error: classifyDbError(
-          error,
-          "Unable to open workspace right now. Please try again."
-        ),
-      },
-      { status: 500 }
+    return finalizeWorkspaceResponse(
+      NextResponse.json(
+        {
+          error: classifyDbError(
+            error,
+            "Unable to open workspace right now. Please try again."
+          ),
+        },
+        { status: 500 }
+      ),
+      ws
     );
   }
 }

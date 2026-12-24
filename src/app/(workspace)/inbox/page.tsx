@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { formatDate } from "@/lib/brand";
 import { useWorkspace } from "@/components/WorkspaceContext";
@@ -24,6 +24,8 @@ const TIER_FILTERS = ["ALL", "INVOICE_SEND", "T_MINUS_3", "T_PLUS_3", "T_PLUS_7"
 
 export default function InboxPage() {
   const { refreshKey, openCopilotWithPrompt } = useWorkspace();
+  const reqSeqRef = useRef(0);
+  const loadedOnceRef = useRef(false);
   const [messages, setMessages] = useState<CommunicationRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -57,17 +59,24 @@ export default function InboxPage() {
   }
 
   const loadInbox = useCallback(async () => {
-    setLoading(true);
+    const seq = ++reqSeqRef.current;
+    if (!loadedOnceRef.current) setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/communications");
+      const res = await fetch("/api/communications", { cache: "no-store" });
       if (!res.ok) throw new Error("Failed to load client inbox.");
       const data = (await res.json()) as { communications: CommunicationRow[] };
+      if (seq !== reqSeqRef.current) return;
       setMessages(data.communications || []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load inbox.");
+      if (seq === reqSeqRef.current) {
+        setError(err instanceof Error ? err.message : "Failed to load inbox.");
+      }
     } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) {
+        loadedOnceRef.current = true;
+        setLoading(false);
+      }
     }
   }, []);
 

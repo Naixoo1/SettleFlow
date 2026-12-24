@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { formatDate, formatIDR } from "@/lib/brand";
 import { CloseIcon } from "@/components/Icons";
@@ -34,6 +34,8 @@ const STATUS_TABS = ["ALL", "OVERDUE", "SENT", "PARTIAL", "PAID", "CANCELLED"];
 
 export default function InvoicesPage() {
   const { refreshKey, triggerRefresh, openCopilotWithPrompt } = useWorkspace();
+  const reqSeqRef = useRef(0);
+  const loadedOnceRef = useRef(false);
   const [rows, setRows] = useState<InvoiceRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -46,17 +48,24 @@ export default function InvoicesPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const loadInvoices = useCallback(async () => {
-    setLoading(true);
+    const seq = ++reqSeqRef.current;
+    if (!loadedOnceRef.current) setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/invoices");
+      const res = await fetch("/api/invoices", { cache: "no-store" });
       if (!res.ok) throw new Error("Failed to load invoices.");
       const data = (await res.json()) as { invoices: InvoiceRow[] };
+      if (seq !== reqSeqRef.current) return;
       setRows(data.invoices || []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load invoices.");
+      if (seq === reqSeqRef.current) {
+        setError(err instanceof Error ? err.message : "Failed to load invoices.");
+      }
     } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) {
+        loadedOnceRef.current = true;
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -97,7 +106,6 @@ export default function InvoicesPage() {
       const data = (await res.json()) as { error?: string };
       if (!res.ok) throw new Error(data.error || "Failed to cancel invoice.");
       setCancelTarget(null);
-      await loadInvoices();
       triggerRefresh();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Failed to cancel invoice.");

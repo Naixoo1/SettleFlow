@@ -1,20 +1,34 @@
-import { NextResponse } from "next/server";
-import { desc } from "drizzle-orm";
+import { NextRequest, NextResponse } from "next/server";
+import { desc, eq } from "drizzle-orm";
 import { ensureDbReady } from "@/db";
 import { clients, invoices, milestones, projects } from "@/db/schema";
 import { todayISODate } from "@/lib/brand";
 import { classifyDbError, logServerError } from "@/lib/http";
 import { classifyFollowupTier, computeInvoiceEffectiveStatus } from "@/lib/validation";
+import {
+  finalizeWorkspaceResponse,
+  resolveWorkspaceFromRequest,
+} from "@/lib/workspace";
 
-export async function GET() {
+export const dynamic = "force-dynamic";
+
+export async function GET(req: NextRequest) {
+  const ws = resolveWorkspaceFromRequest(req);
   try {
     const db = await ensureDbReady();
     const today = todayISODate();
     const [allInvoices, allClients, allProjects, allMilestones] = await Promise.all([
-      db.select().from(invoices).orderBy(desc(invoices.createdAt)),
-      db.select().from(clients),
-      db.select().from(projects),
-      db.select().from(milestones),
+      db
+        .select()
+        .from(invoices)
+        .where(eq(invoices.workspaceId, ws.workspaceId))
+        .orderBy(desc(invoices.createdAt)),
+      db.select().from(clients).where(eq(clients.workspaceId, ws.workspaceId)),
+      db.select().from(projects).where(eq(projects.workspaceId, ws.workspaceId)),
+      db
+        .select()
+        .from(milestones)
+        .where(eq(milestones.workspaceId, ws.workspaceId)),
     ]);
 
     const clientMap = new Map(allClients.map((c) => [c.id, c]));
@@ -36,12 +50,18 @@ export async function GET() {
       };
     });
 
-    return NextResponse.json({ invoices: enriched });
+    return finalizeWorkspaceResponse(
+      NextResponse.json({ invoices: enriched }),
+      ws
+    );
   } catch (error) {
     logServerError("api/invoices", error);
-    return NextResponse.json(
-      { error: classifyDbError(error, "Failed to list invoices.") },
-      { status: 500 }
+    return finalizeWorkspaceResponse(
+      NextResponse.json(
+        { error: classifyDbError(error, "Failed to list invoices.") },
+        { status: 500 }
+      ),
+      ws
     );
   }
 }

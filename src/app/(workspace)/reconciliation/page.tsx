@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { formatDate, formatIDR } from "@/lib/brand";
 import { useWorkspace } from "@/components/WorkspaceContext";
 
@@ -37,6 +37,8 @@ export default function ReconciliationPage() {
     openCopilotWithPrompt,
   } = useWorkspace();
 
+  const reqSeqRef = useRef(0);
+  const loadedOnceRef = useRef(false);
   const [transactions, setTransactions] = useState<TransactionRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -52,19 +54,26 @@ export default function ReconciliationPage() {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
   const loadTransactions = useCallback(async () => {
-    setLoading(true);
+    const seq = ++reqSeqRef.current;
+    if (!loadedOnceRef.current) setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/transactions");
+      const res = await fetch("/api/transactions", { cache: "no-store" });
       if (!res.ok) throw new Error("Failed to load bank transactions.");
       const data = (await res.json()) as { transactions: TransactionRow[] };
+      if (seq !== reqSeqRef.current) return;
       setTransactions(data.transactions || []);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to load transactions."
-      );
+      if (seq === reqSeqRef.current) {
+        setError(
+          err instanceof Error ? err.message : "Failed to load transactions."
+        );
+      }
     } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) {
+        loadedOnceRef.current = true;
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -132,9 +141,10 @@ export default function ReconciliationPage() {
       }
       setCsvFile(null);
       setCsvText("");
+      setStatusFilter("ALL");
+      setSearch("");
       setCopilotTab("approvals");
       setCopilotOpenMobile(true);
-      await loadTransactions();
       triggerRefresh();
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : "Upload failed.");
@@ -154,7 +164,6 @@ export default function ReconciliationPage() {
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) throw new Error(data.error || "Could not update transaction.");
-      await loadTransactions();
       triggerRefresh();
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : "Update failed.");

@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveApprovalGate } from "@/lib/agent/orchestrator";
 import { classifyDbError, getRequestBaseUrl, logServerError } from "@/lib/http";
+import {
+  finalizeWorkspaceResponse,
+  resolveWorkspaceFromRequest,
+} from "@/lib/workspace";
 
 const resolveSchema = z.object({
   action: z.enum(["APPROVE", "REJECT"]),
@@ -13,18 +17,23 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const ws = resolveWorkspaceFromRequest(req);
   try {
     const { id } = await context.params;
     const json = await req.json();
     const parsed = resolveSchema.safeParse(json);
     if (!parsed.success) {
-      return NextResponse.json(
-        { error: "Invalid approval resolution payload.", issues: parsed.error.issues },
-        { status: 400 }
+      return finalizeWorkspaceResponse(
+        NextResponse.json(
+          { error: "Invalid approval resolution payload.", issues: parsed.error.issues },
+          { status: 400 }
+        ),
+        ws
       );
     }
 
     const res = await resolveApprovalGate({
+      workspaceId: ws.workspaceId,
       gateId: id,
       action: parsed.data.action,
       editedPayload: parsed.data.editedPayload,
@@ -33,22 +42,31 @@ export async function POST(
     });
 
     if (!res.ok) {
-      return NextResponse.json(
-        { error: res.error, validation: res.validation },
-        { status: res.statusCode }
+      return finalizeWorkspaceResponse(
+        NextResponse.json(
+          { error: res.error, validation: res.validation },
+          { status: res.statusCode }
+        ),
+        ws
       );
     }
 
-    return NextResponse.json({
-      ok: true,
-      gate: res.gate,
-      run: res.run,
-    });
+    return finalizeWorkspaceResponse(
+      NextResponse.json({
+        ok: true,
+        gate: res.gate,
+        run: res.run,
+      }),
+      ws
+    );
   } catch (error) {
     logServerError("api/approvals/[id]/resolve", error);
-    return NextResponse.json(
-      { error: classifyDbError(error, "Failed to resolve approval gate.") },
-      { status: 500 }
+    return finalizeWorkspaceResponse(
+      NextResponse.json(
+        { error: classifyDbError(error, "Failed to resolve approval gate.") },
+        { status: 500 }
+      ),
+      ws
     );
   }
 }

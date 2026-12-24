@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { ensureDbReady } from "@/db";
+import { ensureDbReady, getDbDriverInfo } from "@/db";
 import { clients, projects } from "@/db/schema";
 import { classifyDbError, logServerError } from "@/lib/http";
 import { validateClientInput } from "@/lib/validation";
+import {
+  finalizeWorkspaceResponse,
+  resolveWorkspaceFromRequest,
+} from "@/lib/workspace";
 
 const updateClientSchema = z.object({
   companyName: z.string(),
@@ -18,29 +22,59 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const ws = resolveWorkspaceFromRequest(req);
   try {
     const { id } = await context.params;
     const json = await req.json();
     const parsed = updateClientSchema.safeParse(json);
     if (!parsed.success) {
-      return NextResponse.json(
-        { error: "Invalid client payload.", issues: parsed.error.issues },
-        { status: 400 }
+      return finalizeWorkspaceResponse(
+        NextResponse.json(
+          { error: "Invalid client payload.", issues: parsed.error.issues },
+          { status: 400 }
+        ),
+        ws
       );
     }
 
     const db = await ensureDbReady();
-    const [existing] = await db.select().from(clients).where(eq(clients.id, id));
+    const [existing] = await db
+      .select()
+      .from(clients)
+      .where(and(eq(clients.id, id), eq(clients.workspaceId, ws.workspaceId)));
     if (!existing) {
-      return NextResponse.json({ error: "Client not found." }, { status: 404 });
+      if (getDbDriverInfo().ephemeral) {
+        return finalizeWorkspaceResponse(
+          NextResponse.json(
+            {
+              error:
+                "Workspace storage is running in temporary memory, so records cannot be edited across requests. Configure a cloud PostgreSQL database and redeploy.",
+            },
+            { status: 503 }
+          ),
+          ws
+        );
+      }
+      return finalizeWorkspaceResponse(
+        NextResponse.json({ error: "Client not found." }, { status: 404 }),
+        ws
+      );
     }
 
-    const others = (await db.select().from(clients)).filter((c) => c.id !== id);
+    const others = (
+      await db
+        .select()
+        .from(clients)
+        .where(eq(clients.workspaceId, ws.workspaceId))
+    ).filter((c) => c.id !== id);
     const check = validateClientInput(parsed.data, others);
     if (!check.valid) {
-      return NextResponse.json(
-        { error: check.errors[0].message, validation: check },
-        { status: 422 }
+      return finalizeWorkspaceResponse(
+        NextResponse.json(
+          { error: check.errors[0].message, validation: check },
+          { status: 422 }
+        ),
+        ws
       );
     }
 
@@ -53,52 +87,87 @@ export async function PATCH(
         phone: parsed.data.phone.trim(),
         address: parsed.data.address.trim(),
       })
-      .where(eq(clients.id, id))
+      .where(and(eq(clients.id, id), eq(clients.workspaceId, ws.workspaceId)))
       .returning();
 
-    return NextResponse.json({ ok: true, client: updated });
+    return finalizeWorkspaceResponse(
+      NextResponse.json({ ok: true, client: updated }),
+      ws
+    );
   } catch (error) {
     logServerError("api/clients/[id] PATCH", error);
-    return NextResponse.json(
-      { error: classifyDbError(error, "Failed to update client.") },
-      { status: 500 }
+    return finalizeWorkspaceResponse(
+      NextResponse.json(
+        { error: classifyDbError(error, "Failed to update client.") },
+        { status: 500 }
+      ),
+      ws
     );
   }
 }
 
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const ws = resolveWorkspaceFromRequest(req);
   try {
     const { id } = await context.params;
     const db = await ensureDbReady();
-    const [existing] = await db.select().from(clients).where(eq(clients.id, id));
+    const [existing] = await db
+      .select()
+      .from(clients)
+      .where(and(eq(clients.id, id), eq(clients.workspaceId, ws.workspaceId)));
     if (!existing) {
-      return NextResponse.json({ error: "Client not found." }, { status: 404 });
+      if (getDbDriverInfo().ephemeral) {
+        return finalizeWorkspaceResponse(
+          NextResponse.json(
+            {
+              error:
+                "Workspace storage is running in temporary memory, so records cannot be edited across requests. Configure a cloud PostgreSQL database and redeploy.",
+            },
+            { status: 503 }
+          ),
+          ws
+        );
+      }
+      return finalizeWorkspaceResponse(
+        NextResponse.json({ error: "Client not found." }, { status: 404 }),
+        ws
+      );
     }
 
     const linkedProjects = await db
       .select({ id: projects.id })
       .from(projects)
-      .where(eq(projects.clientId, id));
+      .where(
+        and(eq(projects.clientId, id), eq(projects.workspaceId, ws.workspaceId))
+      );
     if (linkedProjects.length > 0) {
-      return NextResponse.json(
-        {
-          error:
-            "Cannot delete a client with linked projects. Clear or remove dependent records first.",
-        },
-        { status: 422 }
+      return finalizeWorkspaceResponse(
+        NextResponse.json(
+          {
+            error:
+              "Cannot delete a client with linked projects. Clear or remove dependent records first.",
+          },
+          { status: 422 }
+        ),
+        ws
       );
     }
 
-    await db.delete(clients).where(eq(clients.id, id));
-    return NextResponse.json({ ok: true });
+    await db
+      .delete(clients)
+      .where(and(eq(clients.id, id), eq(clients.workspaceId, ws.workspaceId)));
+    return finalizeWorkspaceResponse(NextResponse.json({ ok: true }), ws);
   } catch (error) {
     logServerError("api/clients/[id] DELETE", error);
-    return NextResponse.json(
-      { error: classifyDbError(error, "Failed to delete client.") },
-      { status: 500 }
+    return finalizeWorkspaceResponse(
+      NextResponse.json(
+        { error: classifyDbError(error, "Failed to delete client.") },
+        { status: 500 }
+      ),
+      ws
     );
   }
 }

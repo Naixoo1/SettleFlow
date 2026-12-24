@@ -26,7 +26,7 @@ export default function EntryPage() {
       return;
     }
 
-    fetch("/api/dashboard")
+    fetch("/api/dashboard", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data?.integrations) {

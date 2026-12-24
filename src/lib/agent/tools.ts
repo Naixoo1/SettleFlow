@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { GoogleGenAI, Type, type FunctionDeclaration } from "@google/genai";
 import type { AppDb } from "@/db";
 import {
@@ -169,6 +169,7 @@ export const AGENT_TOOL_DECLARATIONS: FunctionDeclaration[] = [
 
 export interface ToolExecutionContext {
   db: AppDb;
+  workspaceId: string;
   runId: string;
   baseUrl: string;
   sourceFileName?: string | null;
@@ -199,7 +200,10 @@ export async function toolCheckClientDuplicate(
   ctx: ToolExecutionContext,
   args: { companyName: string; billingEmail?: string; picName?: string }
 ) {
-  const existing = await ctx.db.select().from(clients);
+  const existing = await ctx.db
+    .select()
+    .from(clients)
+    .where(eq(clients.workspaceId, ctx.workspaceId));
   const check = validateClientInput(
     {
       companyName: args.companyName,
@@ -245,7 +249,10 @@ export async function toolValidateProjectBudget(
       warnings: [],
     };
   }
-  const existing = await ctx.db.select().from(clients);
+  const existing = await ctx.db
+    .select()
+    .from(clients)
+    .where(eq(clients.workspaceId, ctx.workspaceId));
   const dupCheck = validateClientInput(draft.client, existing);
   draft.duplicateMatch = dupCheck.duplicateMatch || null;
   if (
@@ -281,7 +288,10 @@ export async function toolProposeProjectSave(
     throw new Error("Cannot propose project save without a project draft.");
   }
   // Only offer business profile auto-fill when Settings has no profile yet
-  const [existingProfile] = await ctx.db.select().from(businessProfiles);
+  const [existingProfile] = await ctx.db
+    .select()
+    .from(businessProfiles)
+    .where(eq(businessProfiles.workspaceId, ctx.workspaceId));
   if (existingProfile) {
     draft.businessProfileCandidate = null;
   }
@@ -293,6 +303,7 @@ export async function toolProposeProjectSave(
 
   await ctx.db.insert(approvalGates).values({
     id: gateId,
+    workspaceId: ctx.workspaceId,
     runId: ctx.runId,
     gateType: "SAVE_VALIDATED_PROJECT",
     title: hasErrors
@@ -322,10 +333,22 @@ export async function toolFindBillableMilestones(
   ctx: ToolExecutionContext,
   projectIdFilter?: string
 ) {
-  const allMilestones = await ctx.db.select().from(milestones);
-  const allProjects = await ctx.db.select().from(projects);
-  const allClients = await ctx.db.select().from(clients);
-  const allInvoices = await ctx.db.select().from(invoices);
+  const allMilestones = await ctx.db
+    .select()
+    .from(milestones)
+    .where(eq(milestones.workspaceId, ctx.workspaceId));
+  const allProjects = await ctx.db
+    .select()
+    .from(projects)
+    .where(eq(projects.workspaceId, ctx.workspaceId));
+  const allClients = await ctx.db
+    .select()
+    .from(clients)
+    .where(eq(clients.workspaceId, ctx.workspaceId));
+  const allInvoices = await ctx.db
+    .select()
+    .from(invoices)
+    .where(eq(invoices.workspaceId, ctx.workspaceId));
 
   const projectMap = new Map(allProjects.map((p) => [p.id, p]));
   const clientMap = new Map(allClients.map((c) => [c.id, c]));
@@ -364,12 +387,20 @@ export async function toolPrepareInvoiceDraft(
   const [ms] = await ctx.db
     .select()
     .from(milestones)
-    .where(eq(milestones.id, milestoneId));
+    .where(
+      and(
+        eq(milestones.id, milestoneId),
+        eq(milestones.workspaceId, ctx.workspaceId)
+      )
+    );
   if (!ms) {
     return { error: "Milestone not found." };
   }
 
-  const allInvoices = await ctx.db.select().from(invoices);
+  const allInvoices = await ctx.db
+    .select()
+    .from(invoices)
+    .where(eq(invoices.workspaceId, ctx.workspaceId));
   const dupCheck = validateInvoiceCreation(ms.id, allInvoices);
   if (!dupCheck.valid) {
     return { error: dupCheck.errors[0].message, issues: dupCheck.errors };
@@ -378,16 +409,29 @@ export async function toolPrepareInvoiceDraft(
   const [proj] = await ctx.db
     .select()
     .from(projects)
-    .where(eq(projects.id, ms.projectId));
+    .where(
+      and(
+        eq(projects.id, ms.projectId),
+        eq(projects.workspaceId, ctx.workspaceId)
+      )
+    );
   if (!proj) return { error: "Project not found." };
 
   const [client] = await ctx.db
     .select()
     .from(clients)
-    .where(eq(clients.id, proj.clientId));
+    .where(
+      and(
+        eq(clients.id, proj.clientId),
+        eq(clients.workspaceId, ctx.workspaceId)
+      )
+    );
   if (!client) return { error: "Client not found." };
 
-  const [profile] = await ctx.db.select().from(businessProfiles);
+  const [profile] = await ctx.db
+    .select()
+    .from(businessProfiles)
+    .where(eq(businessProfiles.workspaceId, ctx.workspaceId));
   const prefix = profile?.invoicePrefix || "INV";
   const seq = profile?.nextInvoiceSeq || allInvoices.length + 1;
   const year = new Date().getFullYear();
@@ -433,6 +477,7 @@ export async function toolPrepareInvoiceDraft(
 
   await ctx.db.insert(approvalGates).values({
     id: gateId,
+    workspaceId: ctx.workspaceId,
     runId: ctx.runId,
     gateType: "ISSUE_AND_SEND_INVOICE",
     title: `Approve & Issue Invoice ${proposedInvoiceNumber} (${formatIDR(totalAmount)})`,
@@ -449,8 +494,14 @@ export async function toolPrepareInvoiceDraft(
 }
 
 export async function toolScanOverdueAndUpcomingInvoices(ctx: ToolExecutionContext) {
-  const allInvoices = await ctx.db.select().from(invoices);
-  const allClients = await ctx.db.select().from(clients);
+  const allInvoices = await ctx.db
+    .select()
+    .from(invoices)
+    .where(eq(invoices.workspaceId, ctx.workspaceId));
+  const allClients = await ctx.db
+    .select()
+    .from(clients)
+    .where(eq(clients.workspaceId, ctx.workspaceId));
   const clientMap = new Map(allClients.map((c) => [c.id, c]));
   const today = todayISODate();
 
@@ -547,7 +598,9 @@ export async function toolDraftTieredFollowup(
   const [inv] = await ctx.db
     .select()
     .from(invoices)
-    .where(eq(invoices.id, invoiceId));
+    .where(
+      and(eq(invoices.id, invoiceId), eq(invoices.workspaceId, ctx.workspaceId))
+    );
   if (!inv) return { error: "Invoice not found." };
 
   const targetCheck = validateFollowupTarget(inv);
@@ -558,14 +611,27 @@ export async function toolDraftTieredFollowup(
   const [client] = await ctx.db
     .select()
     .from(clients)
-    .where(eq(clients.id, inv.clientId));
+    .where(
+      and(
+        eq(clients.id, inv.clientId),
+        eq(clients.workspaceId, ctx.workspaceId)
+      )
+    );
   if (!client) return { error: "Client not found." };
 
-  const [profile] = await ctx.db.select().from(businessProfiles);
+  const [profile] = await ctx.db
+    .select()
+    .from(businessProfiles)
+    .where(eq(businessProfiles.workspaceId, ctx.workspaceId));
   const existingComms = await ctx.db
     .select()
     .from(communications)
-    .where(eq(communications.invoiceId, inv.id));
+    .where(
+      and(
+        eq(communications.invoiceId, inv.id),
+        eq(communications.workspaceId, ctx.workspaceId)
+      )
+    );
 
   const effectiveStatus = computeInvoiceEffectiveStatus(inv, todayISODate());
   const detected = classifyFollowupTier({ ...inv, status: effectiveStatus }, todayISODate());
@@ -618,6 +684,7 @@ export async function toolDraftTieredFollowup(
 
   await ctx.db.insert(approvalGates).values({
     id: gateId,
+    workspaceId: ctx.workspaceId,
     runId: ctx.runId,
     gateType: "SEND_FOLLOWUP",
     title: `Approve ${tier.replace(/_/g, " ")} Follow-Up: ${inv.invoiceNumber}`,
@@ -687,7 +754,10 @@ export async function toolReconcileBankTransactions(
     if (parsed.rows.length === 0) {
       return { error: parsed.errors[0] || "No valid transaction rows found in CSV." };
     }
-    const existingRows = await ctx.db.select().from(bankTransactions);
+    const existingRows = await ctx.db
+      .select()
+      .from(bankTransactions)
+      .where(eq(bankTransactions.workspaceId, ctx.workspaceId));
     const seen = new Set(existingRows.map((r) => buildTxFingerprint(r)));
     const now = new Date().toISOString();
 
@@ -701,6 +771,7 @@ export async function toolReconcileBankTransactions(
       const id = crypto.randomUUID();
       await ctx.db.insert(bankTransactions).values({
         id,
+        workspaceId: ctx.workspaceId,
         externalRef: row.externalRef || "",
         transactionDate: row.transactionDate,
         senderName: row.senderName,
@@ -723,7 +794,10 @@ export async function toolReconcileBankTransactions(
       };
     }
   } else {
-    const existing = await ctx.db.select().from(bankTransactions);
+    const existing = await ctx.db
+      .select()
+      .from(bankTransactions)
+      .where(eq(bankTransactions.workspaceId, ctx.workspaceId));
     txDrafts = existing
       .filter((t) => !["APPROVED", "IGNORED"].includes(t.reconciliationStatus))
       .map((t) => ({
@@ -745,8 +819,14 @@ export async function toolReconcileBankTransactions(
     };
   }
 
-  const allInvoices = await ctx.db.select().from(invoices);
-  const allClients = await ctx.db.select().from(clients);
+  const allInvoices = await ctx.db
+    .select()
+    .from(invoices)
+    .where(eq(invoices.workspaceId, ctx.workspaceId));
+  const allClients = await ctx.db
+    .select()
+    .from(clients)
+    .where(eq(clients.workspaceId, ctx.workspaceId));
   const clientMap = new Map(allClients.map((c) => [c.id, c]));
 
   const openInvoices = allInvoices.map((inv) => {
@@ -780,7 +860,12 @@ export async function toolReconcileBankTransactions(
           discrepancyAmount: m.discrepancyAmount,
           notes: m.notes,
         })
-        .where(eq(bankTransactions.id, m.transactionId));
+        .where(
+          and(
+            eq(bankTransactions.id, m.transactionId),
+            eq(bankTransactions.workspaceId, ctx.workspaceId)
+          )
+        );
     }
   }
 
@@ -805,6 +890,7 @@ export async function toolReconcileBankTransactions(
 
   await ctx.db.insert(approvalGates).values({
     id: gateId,
+    workspaceId: ctx.workspaceId,
     runId: ctx.runId,
     gateType: "APPLY_RECONCILIATION",
     title:

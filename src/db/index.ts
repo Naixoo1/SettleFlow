@@ -1,4 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle as drizzlePglite, type PgliteDatabase } from "drizzle-orm/pglite";
 import { drizzle as drizzlePostgres, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -10,10 +11,18 @@ export type AppDb =
 
 type DbDriver = "postgres" | "pglite";
 
+export interface DatabaseUrlDiagnostic {
+  url: string | null;
+  source: string | null;
+  reason: "missing" | "placeholder" | "invalid_protocol" | null;
+}
+
 interface DbContainer {
   db: AppDb;
   driver: DbDriver;
   ephemeral: boolean;
+  urlSource: string | null;
+  urlReason: DatabaseUrlDiagnostic["reason"];
   pglite?: PGlite;
   initPromise?: Promise<void>;
 }
@@ -22,12 +31,47 @@ const globalForDb = globalThis as unknown as {
   __settleflowDb?: DbContainer;
 };
 
-function getConfiguredDatabaseUrl(): string | null {
-  const raw = process.env.DATABASE_URL?.trim();
-  if (!raw || raw.includes("[YOUR-")) {
-    return null;
+const DB_URL_ENV_KEYS = [
+  "DATABASE_URL",
+  "POSTGRES_PRISMA_URL",
+  "POSTGRES_URL",
+  "POSTGRES_URL_NON_POOLING",
+  "SUPABASE_DB_URL",
+] as const;
+
+export function inspectDatabaseUrlConfig(
+  env: Partial<NodeJS.ProcessEnv> = process.env
+): DatabaseUrlDiagnostic {
+  let lastReason: DatabaseUrlDiagnostic["reason"] = null;
+  for (const key of DB_URL_ENV_KEYS) {
+    let raw = env[key]?.trim();
+    if (!raw) continue;
+    const prefixRe = new RegExp(`^${key}\\s*=\\s*`, "i");
+    raw = raw.replace(prefixRe, "").trim();
+    if (
+      (raw.startsWith('"') && raw.endsWith('"')) ||
+      (raw.startsWith("'") && raw.endsWith("'"))
+    ) {
+      raw = raw.slice(1, -1).trim();
+    }
+    if (!raw) continue;
+    if (raw.includes("[YOUR-")) {
+      lastReason = "placeholder";
+      continue;
+    }
+    if (!/^postgres(?:ql)?:\/\//i.test(raw)) {
+      lastReason = "invalid_protocol";
+      continue;
+    }
+    return { url: raw, source: key, reason: null };
   }
-  return raw;
+  return { url: null, source: null, reason: lastReason ?? "missing" };
+}
+
+export function getConfiguredDatabaseUrl(
+  env: Partial<NodeJS.ProcessEnv> = process.env
+): string | null {
+  return inspectDatabaseUrlConfig(env).url;
 }
 
 // shortcut: serverless PGlite falls back to memory:// to avoid EROFS on /var/task; set DATABASE_URL in Vercel for persistent Supabase storage.
@@ -40,17 +84,31 @@ export function resolvePgliteDataDir(
 }
 
 function createDbContainer(): DbContainer {
-  const databaseUrl = getConfiguredDatabaseUrl();
-  if (databaseUrl) {
-    const client = postgres(databaseUrl, { prepare: false });
+  const diag = inspectDatabaseUrlConfig();
+  if (diag.url) {
+    const client = postgres(diag.url, { prepare: false });
     const db = drizzlePostgres(client, { schema });
-    return { db, driver: "postgres", ephemeral: false };
+    return {
+      db,
+      driver: "postgres",
+      ephemeral: false,
+      urlSource: diag.source,
+      urlReason: diag.reason,
+    };
   }
 
   const dataDir = resolvePgliteDataDir();
   const pglite = new PGlite(dataDir);
   const db = drizzlePglite(pglite, { schema });
-  return { db, driver: "pglite", pglite, ephemeral: dataDir === "memory://" };
+  const ephemeral = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+  return {
+    db,
+    driver: "pglite",
+    pglite,
+    ephemeral,
+    urlSource: diag.source,
+    urlReason: diag.reason,
+  };
 }
 
 function getContainer(): DbContainer {
@@ -64,14 +122,25 @@ export function getDb(): AppDb {
   return getContainer().db;
 }
 
-export function getDbDriverInfo(): { driver: DbDriver; ephemeral: boolean } {
+export function getDbDriverInfo(): {
+  driver: DbDriver;
+  ephemeral: boolean;
+  urlSource: string | null;
+  urlReason: DatabaseUrlDiagnostic["reason"];
+} {
   const container = getContainer();
-  return { driver: container.driver, ephemeral: container.ephemeral };
+  return {
+    driver: container.driver,
+    ephemeral: container.ephemeral,
+    urlSource: container.urlSource,
+    urlReason: container.urlReason,
+  };
 }
 
 const DDL_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS business_profiles (
     id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'legacy-default',
     business_name TEXT NOT NULL,
     email TEXT NOT NULL,
     bank_name TEXT NOT NULL,
@@ -86,6 +155,7 @@ const DDL_STATEMENTS = [
   )`,
   `CREATE TABLE IF NOT EXISTS clients (
     id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'legacy-default',
     company_name TEXT NOT NULL,
     pic_name TEXT NOT NULL,
     billing_email TEXT NOT NULL,
@@ -95,6 +165,7 @@ const DDL_STATEMENTS = [
   )`,
   `CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'legacy-default',
     client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
     title TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
@@ -109,6 +180,7 @@ const DDL_STATEMENTS = [
   )`,
   `CREATE TABLE IF NOT EXISTS project_items (
     id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'legacy-default',
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     quantity INTEGER NOT NULL DEFAULT 1,
@@ -118,6 +190,7 @@ const DDL_STATEMENTS = [
   )`,
   `CREATE TABLE IF NOT EXISTS milestones (
     id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'legacy-default',
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     percentage INTEGER NOT NULL,
@@ -128,7 +201,8 @@ const DDL_STATEMENTS = [
   )`,
   `CREATE TABLE IF NOT EXISTS invoices (
     id TEXT PRIMARY KEY,
-    invoice_number TEXT NOT NULL UNIQUE,
+    workspace_id TEXT NOT NULL DEFAULT 'legacy-default',
+    invoice_number TEXT NOT NULL,
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     milestone_id TEXT REFERENCES milestones(id) ON DELETE SET NULL,
     client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
@@ -147,6 +221,7 @@ const DDL_STATEMENTS = [
   )`,
   `CREATE TABLE IF NOT EXISTS bank_transactions (
     id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'legacy-default',
     external_ref TEXT NOT NULL DEFAULT '',
     transaction_date TEXT NOT NULL,
     sender_name TEXT NOT NULL,
@@ -161,6 +236,7 @@ const DDL_STATEMENTS = [
   )`,
   `CREATE TABLE IF NOT EXISTS communications (
     id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'legacy-default',
     invoice_id TEXT REFERENCES invoices(id) ON DELETE SET NULL,
     client_id TEXT REFERENCES clients(id) ON DELETE SET NULL,
     to_email TEXT NOT NULL,
@@ -175,6 +251,7 @@ const DDL_STATEMENTS = [
   )`,
   `CREATE TABLE IF NOT EXISTS agent_runs (
     id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'legacy-default',
     prompt TEXT NOT NULL,
     source_file_name TEXT,
     mode TEXT NOT NULL DEFAULT 'LOCAL_FALLBACK',
@@ -186,6 +263,7 @@ const DDL_STATEMENTS = [
   )`,
   `CREATE TABLE IF NOT EXISTS agent_steps (
     id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'legacy-default',
     run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
     step_index INTEGER NOT NULL,
     step_type TEXT NOT NULL,
@@ -199,6 +277,7 @@ const DDL_STATEMENTS = [
   )`,
   `CREATE TABLE IF NOT EXISTS approval_gates (
     id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'legacy-default',
     run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
     gate_type TEXT NOT NULL,
     title TEXT NOT NULL,
@@ -214,6 +293,34 @@ const DDL_STATEMENTS = [
   )`,
 ];
 
+const MIGRATION_STATEMENTS = [
+  `ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'legacy-default'`,
+  `ALTER TABLE clients ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'legacy-default'`,
+  `ALTER TABLE projects ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'legacy-default'`,
+  `ALTER TABLE project_items ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'legacy-default'`,
+  `ALTER TABLE milestones ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'legacy-default'`,
+  `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'legacy-default'`,
+  `ALTER TABLE bank_transactions ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'legacy-default'`,
+  `ALTER TABLE communications ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'legacy-default'`,
+  `ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'legacy-default'`,
+  `ALTER TABLE agent_steps ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'legacy-default'`,
+  `ALTER TABLE approval_gates ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'legacy-default'`,
+  `ALTER TABLE invoices DROP CONSTRAINT IF EXISTS invoices_invoice_number_key`,
+  `ALTER TABLE invoices DROP CONSTRAINT IF EXISTS invoices_invoice_number_unique`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS invoices_workspace_number_uidx ON invoices (workspace_id, invoice_number)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS business_profiles_workspace_uidx ON business_profiles (workspace_id)`,
+  `CREATE INDEX IF NOT EXISTS clients_workspace_idx ON clients (workspace_id)`,
+  `CREATE INDEX IF NOT EXISTS projects_workspace_idx ON projects (workspace_id)`,
+  `CREATE INDEX IF NOT EXISTS project_items_workspace_idx ON project_items (workspace_id)`,
+  `CREATE INDEX IF NOT EXISTS milestones_workspace_idx ON milestones (workspace_id)`,
+  `CREATE INDEX IF NOT EXISTS invoices_workspace_idx ON invoices (workspace_id)`,
+  `CREATE INDEX IF NOT EXISTS bank_transactions_workspace_idx ON bank_transactions (workspace_id)`,
+  `CREATE INDEX IF NOT EXISTS communications_workspace_idx ON communications (workspace_id)`,
+  `CREATE INDEX IF NOT EXISTS agent_runs_workspace_idx ON agent_runs (workspace_id)`,
+  `CREATE INDEX IF NOT EXISTS agent_steps_workspace_idx ON agent_steps (workspace_id)`,
+  `CREATE INDEX IF NOT EXISTS approval_gates_workspace_idx ON approval_gates (workspace_id)`,
+];
+
 export async function ensureDbReady(): Promise<AppDb> {
   const container = getContainer();
   if (!container.initPromise) {
@@ -222,6 +329,9 @@ export async function ensureDbReady(): Promise<AppDb> {
         await container.pglite.waitReady;
         for (const ddl of DDL_STATEMENTS) {
           await container.pglite.exec(ddl);
+        }
+        for (const migration of MIGRATION_STATEMENTS) {
+          await container.pglite.exec(migration);
         }
       } else if (process.env.AUTO_RUN_DDL !== "false") {
         const databaseUrl = getConfiguredDatabaseUrl();
@@ -232,6 +342,9 @@ export async function ensureDbReady(): Promise<AppDb> {
         try {
           for (const ddl of DDL_STATEMENTS) {
             await sql.unsafe(ddl);
+          }
+          for (const migration of MIGRATION_STATEMENTS) {
+            await sql.unsafe(migration);
           }
         } finally {
           await sql.end({ timeout: 5 });
@@ -246,19 +359,19 @@ export async function ensureDbReady(): Promise<AppDb> {
   return container.db;
 }
 
-export async function clearAllWorkspaceData(): Promise<void> {
+export async function clearAllWorkspaceData(workspaceId: string): Promise<void> {
   const db = await ensureDbReady();
-  await db.delete(approvalGates);
-  await db.delete(agentSteps);
-  await db.delete(agentRuns);
-  await db.delete(communications);
-  await db.delete(bankTransactions);
-  await db.delete(invoices);
-  await db.delete(milestones);
-  await db.delete(projectItems);
-  await db.delete(projects);
-  await db.delete(clients);
-  await db.delete(businessProfiles);
+  await db.delete(approvalGates).where(eq(approvalGates.workspaceId, workspaceId));
+  await db.delete(agentSteps).where(eq(agentSteps.workspaceId, workspaceId));
+  await db.delete(agentRuns).where(eq(agentRuns.workspaceId, workspaceId));
+  await db.delete(communications).where(eq(communications.workspaceId, workspaceId));
+  await db.delete(bankTransactions).where(eq(bankTransactions.workspaceId, workspaceId));
+  await db.delete(invoices).where(eq(invoices.workspaceId, workspaceId));
+  await db.delete(milestones).where(eq(milestones.workspaceId, workspaceId));
+  await db.delete(projectItems).where(eq(projectItems.workspaceId, workspaceId));
+  await db.delete(projects).where(eq(projects.workspaceId, workspaceId));
+  await db.delete(clients).where(eq(clients.workspaceId, workspaceId));
+  await db.delete(businessProfiles).where(eq(businessProfiles.workspaceId, workspaceId));
 }
 
 const {

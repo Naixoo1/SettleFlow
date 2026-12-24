@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { eq } from "drizzle-orm";
 import { ensureDbReady } from "@/db";
 import { bankTransactions } from "@/db/schema";
 import { startAgentRun } from "@/lib/agent/orchestrator";
@@ -11,15 +12,23 @@ import {
   logServerError,
 } from "@/lib/http";
 import { buildTxFingerprint, parseBankCsv } from "@/lib/validation";
+import {
+  finalizeWorkspaceResponse,
+  resolveWorkspaceFromRequest,
+} from "@/lib/workspace";
 
 const MAX_CSV_BYTES = 1024 * 1024;
 
 export async function POST(req: NextRequest) {
+  const ws = resolveWorkspaceFromRequest(req);
   const rl = checkRateLimit(`csv:${getClientIp(req)}`, 20, 60_000);
   if (!rl.allowed) {
-    return NextResponse.json(
-      { error: "Too many CSV uploads. Please wait and retry." },
-      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    return finalizeWorkspaceResponse(
+      NextResponse.json(
+        { error: "Too many CSV uploads. Please wait and retry." },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+      ),
+      ws
     );
   }
   try {
@@ -47,38 +56,54 @@ export async function POST(req: NextRequest) {
     }
 
     if (!csvText.trim()) {
-      return NextResponse.json(
-        { error: "CSV file or CSV text is required." },
-        { status: 400 }
+      return finalizeWorkspaceResponse(
+        NextResponse.json(
+          { error: "CSV file or CSV text is required." },
+          { status: 400 }
+        ),
+        ws
       );
     }
     if (Buffer.byteLength(csvText, "utf8") > MAX_CSV_BYTES) {
-      return NextResponse.json(
-        { error: "CSV payload exceeds the 1 MB limit." },
-        { status: 400 }
+      return finalizeWorkspaceResponse(
+        NextResponse.json(
+          { error: "CSV payload exceeds the 1 MB limit." },
+          { status: 400 }
+        ),
+        ws
       );
     }
 
     if (triggerReconcile) {
       const runResult = await startAgentRun({
+        workspaceId: ws.workspaceId,
         prompt: "Reconcile uploaded bank mutation CSV against open invoices.",
         fileName: "bank_mutation.csv",
         mimeType: "text/csv",
         rawText: csvText,
         baseUrl: getRequestBaseUrl(req),
       });
-      return NextResponse.json({ ok: true, runResult }, { status: 201 });
+      return finalizeWorkspaceResponse(
+        NextResponse.json({ ok: true, runResult }, { status: 201 }),
+        ws
+      );
     }
 
     const parsed = parseBankCsv(csvText);
     if (parsed.rows.length === 0) {
-      return NextResponse.json(
-        { error: parsed.errors[0] || "No valid transaction rows found." },
-        { status: 422 }
+      return finalizeWorkspaceResponse(
+        NextResponse.json(
+          { error: parsed.errors[0] || "No valid transaction rows found." },
+          { status: 422 }
+        ),
+        ws
       );
     }
 
-    const existingRows = await db.select().from(bankTransactions);
+    const existingRows = await db
+      .select()
+      .from(bankTransactions)
+      .where(eq(bankTransactions.workspaceId, ws.workspaceId));
     const seen = new Set(existingRows.map((r) => buildTxFingerprint(r)));
     let insertedCount = 0;
     let skippedDuplicates = 0;
@@ -94,6 +119,7 @@ export async function POST(req: NextRequest) {
       insertedCount += 1;
       await db.insert(bankTransactions).values({
         id: crypto.randomUUID(),
+        workspaceId: ws.workspaceId,
         externalRef: row.externalRef || "",
         transactionDate: row.transactionDate,
         senderName: row.senderName,
@@ -107,17 +133,23 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    return NextResponse.json({
-      ok: true,
-      insertedCount,
-      skippedDuplicates,
-      warnings: parsed.errors,
-    });
+    return finalizeWorkspaceResponse(
+      NextResponse.json({
+        ok: true,
+        insertedCount,
+        skippedDuplicates,
+        warnings: parsed.errors,
+      }),
+      ws
+    );
   } catch (error) {
     logServerError("api/transactions/upload-csv", error);
-    return NextResponse.json(
-      { error: classifyDbError(error, "Failed to process CSV upload.") },
-      { status: 500 }
+    return finalizeWorkspaceResponse(
+      NextResponse.json(
+        { error: classifyDbError(error, "Failed to process CSV upload.") },
+        { status: 500 }
+      ),
+      ws
     );
   }
 }
