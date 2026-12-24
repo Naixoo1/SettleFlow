@@ -27,7 +27,13 @@ export async function GET() {
     const detail = classifyDbErrorDetail(error);
     const dbUrlSource = inspectDatabaseUrlConfig().source;
     return NextResponse.json(
-      { ok: false, error: detail.message, errorCode: detail.code, dbUrlSource },
+      {
+        ok: false,
+        error: detail.message,
+        errorCode: detail.code,
+        causeCode: detail.causeCode,
+        dbUrlSource,
+      },
       { status: 503, headers: NO_STORE_HEADERS }
     );
   }

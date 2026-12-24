@@ -317,6 +317,43 @@ describe("production security and rate-limit helpers", () => {
     expect(classifyDbErrorDetail(new Error("SELF_SIGNED_CERT_IN_CHAIN")).code).toBe(
       "DB_TLS_ERROR"
     );
+
+    const drizzleNetErr = Object.assign(new Error("Failed query: SELECT 1\nparams: "), {
+      cause: Object.assign(new Error("connect ENETUNREACH 2406:da18::1:5432"), {
+        code: "ENETUNREACH",
+      }),
+    });
+    expect(classifyDbErrorDetail(drizzleNetErr)).toMatchObject({
+      code: "DB_NETWORK_UNREACHABLE",
+      causeCode: "ENETUNREACH",
+    });
+
+    const drizzleAggErr = Object.assign(new Error("Failed query: SELECT 1\nparams: "), {
+      cause: new AggregateError(
+        [Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5432"), { code: "ECONNREFUSED" })],
+        "AggregateError"
+      ),
+    });
+    expect(classifyDbErrorDetail(drizzleAggErr)).toMatchObject({
+      code: "DB_UNREACHABLE",
+      causeCode: "ECONNREFUSED",
+    });
+
+    const drizzleAuthErr = Object.assign(new Error("Failed query: SELECT 1\nparams: "), {
+      cause: Object.assign(new Error("password authentication failed for user postgres"), {
+        code: "28P01",
+      }),
+    });
+    expect(classifyDbErrorDetail(drizzleAuthErr)).toMatchObject({
+      code: "DB_AUTH_FAILED",
+      causeCode: "28P01",
+    });
+
+    const pathLikeCode = Object.assign(new Error("boom"), { code: "/var/task/secret.db" });
+    expect(classifyDbErrorDetail(pathLikeCode)).toMatchObject({
+      code: "DB_UNKNOWN",
+      causeCode: null,
+    });
   });
 
   it("creates, updates, lists, and deletes a client on shared storage", async () => {

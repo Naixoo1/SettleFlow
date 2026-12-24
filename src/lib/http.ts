@@ -121,78 +121,155 @@ export type DbErrorCode =
   | "DB_STORAGE_UNAVAILABLE"
   | "DB_UNKNOWN";
 
+function collectErrorSignals(error: unknown): {
+  combined: string;
+  safeCode: string | null;
+  causeSummary: string;
+} {
+  const parts: string[] = [];
+  const causeParts: string[] = [];
+  let safeCode: string | null = null;
+  const visited = new Set<unknown>();
+
+  const walk = (node: unknown, depth: number) => {
+    if (!node || depth > 5 || visited.has(node)) return;
+    visited.add(node);
+
+    if (typeof node === "object") {
+      const rec = node as {
+        message?: unknown;
+        code?: unknown;
+        errno?: unknown;
+        name?: unknown;
+        cause?: unknown;
+        errors?: unknown;
+      };
+      const nameStr = typeof rec.name === "string" ? rec.name : "";
+      const msgStr = typeof rec.message === "string" ? rec.message : "";
+      const codeStr =
+        typeof rec.code === "string" || typeof rec.code === "number"
+          ? String(rec.code).trim()
+          : "";
+      const errnoStr =
+        typeof rec.errno === "string" || typeof rec.errno === "number"
+          ? String(rec.errno).trim()
+          : "";
+
+      if (nameStr) parts.push(nameStr);
+      if (msgStr) parts.push(msgStr);
+      if (codeStr) parts.push(codeStr);
+      if (errnoStr) parts.push(errnoStr);
+
+      if (codeStr && /^[A-Z0-9_]{2,32}$/i.test(codeStr)) {
+        safeCode = codeStr.toUpperCase();
+      } else if (errnoStr && /^[A-Z0-9_]{2,32}$/i.test(errnoStr) && !/^\d+$/.test(errnoStr)) {
+        safeCode = errnoStr.toUpperCase();
+      }
+
+      if (depth > 0 && (msgStr || codeStr)) {
+        const redactedMsg = msgStr.replace(/postgres(?:ql)?:\/\/\S+/gi, "[redacted-db-url]");
+        causeParts.push(codeStr ? `[${codeStr}] ${redactedMsg}` : redactedMsg);
+      }
+
+      if (rec.cause) walk(rec.cause, depth + 1);
+      if (Array.isArray(rec.errors)) {
+        for (const inner of rec.errors.slice(0, 5)) {
+          walk(inner, depth + 1);
+        }
+      }
+    } else if (typeof node === "string") {
+      parts.push(node);
+      if (depth > 0) {
+        causeParts.push(node.replace(/postgres(?:ql)?:\/\/\S+/gi, "[redacted-db-url]"));
+      }
+    }
+  };
+
+  walk(error, 0);
+  return {
+    combined: parts.join(" "),
+    safeCode,
+    causeSummary: causeParts.join(" | ").slice(0, 500),
+  };
+}
+
 export function classifyDbErrorDetail(
   error: unknown,
   fallback = "Service temporarily unavailable. Please try again."
-): { code: DbErrorCode; message: string } {
-  const raw = error instanceof Error ? error.message : String(error || "");
-  const errCode =
-    error && typeof error === "object" && "code" in error
-      ? String((error as { code?: unknown }).code || "")
-      : "";
-  const combined = `${raw} ${errCode}`;
+): { code: DbErrorCode; message: string; causeCode: string | null } {
+  const { combined, safeCode } = collectErrorSignals(error);
 
   if (/password authentication failed|28P01|28000/i.test(combined)) {
     return {
       code: "DB_AUTH_FAILED",
       message: "Database authentication failed. Please contact the workspace administrator.",
+      causeCode: safeCode,
     };
   }
   if (/Tenant or user not found|XX000/i.test(combined)) {
     return {
       code: "DB_POOLER_REJECTED",
       message: "Database configuration error. Please contact the workspace administrator.",
+      causeCode: safeCode,
     };
   }
   if (/unrecognized configuration parameter|unsupported startup parameter|42704|08P01/i.test(combined)) {
     return {
       code: "DB_STARTUP_PARAM",
       message: "Database connection parameter error. Please contact the workspace administrator.",
+      causeCode: safeCode,
     };
   }
   if (/ERR_INVALID_URL|Invalid URL/i.test(combined)) {
     return {
       code: "DB_INVALID_URL",
       message: "Database connection URL format is invalid. Please contact the workspace administrator.",
+      causeCode: safeCode,
     };
   }
   if (/SELF_SIGNED_CERT|UNABLE_TO_VERIFY|CERT_|TLS|SSL/i.test(combined)) {
     return {
       code: "DB_TLS_ERROR",
       message: "Database secure connection failed. Please contact the workspace administrator.",
+      causeCode: safeCode,
     };
   }
   if (/CONNECT_TIMEOUT|ETIMEDOUT/i.test(combined)) {
     return {
       code: "DB_TIMEOUT",
       message: "Database connection timed out. Please try again shortly.",
+      causeCode: safeCode,
     };
   }
   if (/ENETUNREACH|EHOSTUNREACH/i.test(combined)) {
     return {
       code: "DB_NETWORK_UNREACHABLE",
       message: "Database host is unreachable from this network. Use a pooled IPv4 connection string.",
+      causeCode: safeCode,
     };
   }
-  if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|getaddrinfo/i.test(combined)) {
+  if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN|getaddrinfo|AggregateError/i.test(combined)) {
     return {
       code: "DB_UNREACHABLE",
       message: "Database connection is currently unavailable. Please try again shortly.",
+      causeCode: safeCode,
     };
   }
   if (/57P03|starting up/i.test(combined)) {
     return {
       code: "DB_STARTING_UP",
       message: "Database is starting up. Wait a moment and retry.",
+      causeCode: safeCode,
     };
   }
   if (/EROFS|read-only file system|ENOENT|EACCES|EPERM/i.test(combined)) {
     return {
       code: "DB_STORAGE_UNAVAILABLE",
       message: "Workspace storage is temporarily unavailable. Please try again shortly.",
+      causeCode: safeCode,
     };
   }
-  return { code: "DB_UNKNOWN", message: fallback };
+  return { code: "DB_UNKNOWN", message: fallback, causeCode: safeCode };
 }
 
 export function classifyDbError(
@@ -207,6 +284,7 @@ export function logServerError(
   error: unknown,
   meta?: Record<string, unknown>
 ): void {
+  const { safeCode, causeSummary } = collectErrorSignals(error);
   const message =
     error instanceof Error
       ? error.message.replace(/postgres(?:ql)?:\/\/\S+/gi, "[redacted-db-url]")
@@ -217,6 +295,8 @@ export function logServerError(
       ts: new Date().toISOString(),
       scope,
       message,
+      ...(safeCode ? { code: safeCode } : {}),
+      ...(causeSummary ? { cause: causeSummary } : {}),
       ...(meta ? { meta } : {}),
     })
   );
