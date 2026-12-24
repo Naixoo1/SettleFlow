@@ -5,6 +5,7 @@ import {
   getConfiguredDatabaseUrl,
   getDbDriverInfo,
   inspectDatabaseUrlConfig,
+  normalizePostgresUrl,
   resolvePgliteDataDir,
 } from "../../db";
 import {
@@ -27,6 +28,7 @@ import { extractStructuredProjectFromDocument } from "../agent/parser";
 import {
   checkRateLimit,
   classifyDbError,
+  classifyDbErrorDetail,
   verifyAdminAccess,
   verifyPaymentWebhook,
 } from "../http";
@@ -195,7 +197,7 @@ describe("production security and rate-limit helpers", () => {
         POSTGRES_PRISMA_URL: "postgresql://u:p@prisma-host:6543/postgres",
         POSTGRES_URL: "postgresql://u:p@pg-host:6543/postgres",
       })
-    ).toBe("postgresql://u:p@prisma-host:6543/postgres");
+    ).toBe("postgresql://u:p@pg-host:6543/postgres");
     expect(
       getConfiguredDatabaseUrl({
         POSTGRES_URL: "postgresql://u:p@pg-host:6543/postgres",
@@ -265,6 +267,56 @@ describe("production security and rate-limit helpers", () => {
       source: null,
       reason: "invalid_protocol",
     });
+  });
+
+  it("normalizes Supabase/Vercel Postgres URLs and classifies detailed DB errors safely", () => {
+    const cleaned = normalizePostgresUrl(
+      "postgresql://postgres.ref:pass@aws-0-ap.pooler.supabase.com:6543/postgres?sslmode=require&pgbouncer=true&supa=base-pooler.x&connection_limit=5"
+    );
+    expect(cleaned.ssl).toBe("require");
+    expect(cleaned.url).not.toContain("pgbouncer");
+    expect(cleaned.url).not.toContain("supa=");
+    expect(cleaned.url).not.toContain("connection_limit");
+    expect(cleaned.url).not.toContain("sslmode=");
+
+    expect(normalizePostgresUrl("postgresql://u:p@localhost:5432/app").ssl).toBe(false);
+    expect(normalizePostgresUrl("postgresql://u:p@127.0.0.1:5432/app").ssl).toBe(false);
+    expect(
+      normalizePostgresUrl("postgresql://u:p@db.example.com:5432/app?sslmode=disable").ssl
+    ).toBe(false);
+
+    const repaired = normalizePostgresUrl(
+      "postgresql://postgres:a<b|c'd%3Ce@aws-0-ap.pooler.supabase.com:6543/postgres"
+    );
+    expect(repaired.ssl).toBe("require");
+    expect(repaired.url).toContain("a%3Cb%7Cc'd%3Ce");
+    expect(repaired.url).not.toContain("%253C");
+
+    const slashPass = normalizePostgresUrl(
+      "postgresql://postgres:a/b?c<d|e@aws-0-ap.pooler.supabase.com:6543/postgres?pgbouncer=true"
+    );
+    expect(slashPass.ssl).toBe("require");
+    expect(slashPass.url).toContain("a%2Fb%3Fc%3Cd%7Ce@aws-0-ap.pooler.supabase.com:6543/postgres");
+    expect(slashPass.url).not.toContain("pgbouncer");
+
+    const startupErr = classifyDbErrorDetail(
+      Object.assign(new Error('unrecognized configuration parameter "pgbouncer"'), {
+        code: "42704",
+      })
+    );
+    expect(startupErr.code).toBe("DB_STARTUP_PARAM");
+    expect(startupErr.message).not.toContain("pgbouncer");
+
+    expect(classifyDbErrorDetail(new Error("TypeError [ERR_INVALID_URL]: Invalid URL")).code).toBe(
+      "DB_INVALID_URL"
+    );
+    expect(classifyDbErrorDetail(new Error("connect ENETUNREACH 2406:da18::1:5432")).code).toBe(
+      "DB_NETWORK_UNREACHABLE"
+    );
+    expect(classifyDbErrorDetail(new Error("write CONNECT_TIMEOUT")).code).toBe("DB_TIMEOUT");
+    expect(classifyDbErrorDetail(new Error("SELF_SIGNED_CERT_IN_CHAIN")).code).toBe(
+      "DB_TLS_ERROR"
+    );
   });
 
   it("creates, updates, lists, and deletes a client on shared storage", async () => {

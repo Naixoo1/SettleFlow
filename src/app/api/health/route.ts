@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
-import { ensureDbReady, getDbDriverInfo } from "@/db";
-import { classifyDbError, logServerError } from "@/lib/http";
+import { ensureDbReady, getDbDriverInfo, inspectDatabaseUrlConfig } from "@/db";
+import { classifyDbErrorDetail, logServerError } from "@/lib/http";
 import { NO_STORE_HEADERS } from "@/lib/workspace";
 
 export const dynamic = "force-dynamic";
@@ -24,8 +24,10 @@ export async function GET() {
     );
   } catch (error) {
     logServerError("api/health", error);
+    const detail = classifyDbErrorDetail(error);
+    const dbUrlSource = inspectDatabaseUrlConfig().source;
     return NextResponse.json(
-      { ok: false, error: classifyDbError(error) },
+      { ok: false, error: detail.message, errorCode: detail.code, dbUrlSource },
       { status: 503, headers: NO_STORE_HEADERS }
     );
   }

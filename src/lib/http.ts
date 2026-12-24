@@ -108,27 +108,98 @@ export function verifyPaymentWebhook(
   return { ok: true };
 }
 
+export type DbErrorCode =
+  | "DB_AUTH_FAILED"
+  | "DB_POOLER_REJECTED"
+  | "DB_STARTUP_PARAM"
+  | "DB_INVALID_URL"
+  | "DB_TLS_ERROR"
+  | "DB_TIMEOUT"
+  | "DB_NETWORK_UNREACHABLE"
+  | "DB_UNREACHABLE"
+  | "DB_STARTING_UP"
+  | "DB_STORAGE_UNAVAILABLE"
+  | "DB_UNKNOWN";
+
+export function classifyDbErrorDetail(
+  error: unknown,
+  fallback = "Service temporarily unavailable. Please try again."
+): { code: DbErrorCode; message: string } {
+  const raw = error instanceof Error ? error.message : String(error || "");
+  const errCode =
+    error && typeof error === "object" && "code" in error
+      ? String((error as { code?: unknown }).code || "")
+      : "";
+  const combined = `${raw} ${errCode}`;
+
+  if (/password authentication failed|28P01|28000/i.test(combined)) {
+    return {
+      code: "DB_AUTH_FAILED",
+      message: "Database authentication failed. Please contact the workspace administrator.",
+    };
+  }
+  if (/Tenant or user not found|XX000/i.test(combined)) {
+    return {
+      code: "DB_POOLER_REJECTED",
+      message: "Database configuration error. Please contact the workspace administrator.",
+    };
+  }
+  if (/unrecognized configuration parameter|unsupported startup parameter|42704|08P01/i.test(combined)) {
+    return {
+      code: "DB_STARTUP_PARAM",
+      message: "Database connection parameter error. Please contact the workspace administrator.",
+    };
+  }
+  if (/ERR_INVALID_URL|Invalid URL/i.test(combined)) {
+    return {
+      code: "DB_INVALID_URL",
+      message: "Database connection URL format is invalid. Please contact the workspace administrator.",
+    };
+  }
+  if (/SELF_SIGNED_CERT|UNABLE_TO_VERIFY|CERT_|TLS|SSL/i.test(combined)) {
+    return {
+      code: "DB_TLS_ERROR",
+      message: "Database secure connection failed. Please contact the workspace administrator.",
+    };
+  }
+  if (/CONNECT_TIMEOUT|ETIMEDOUT/i.test(combined)) {
+    return {
+      code: "DB_TIMEOUT",
+      message: "Database connection timed out. Please try again shortly.",
+    };
+  }
+  if (/ENETUNREACH|EHOSTUNREACH/i.test(combined)) {
+    return {
+      code: "DB_NETWORK_UNREACHABLE",
+      message: "Database host is unreachable from this network. Use a pooled IPv4 connection string.",
+    };
+  }
+  if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|getaddrinfo/i.test(combined)) {
+    return {
+      code: "DB_UNREACHABLE",
+      message: "Database connection is currently unavailable. Please try again shortly.",
+    };
+  }
+  if (/57P03|starting up/i.test(combined)) {
+    return {
+      code: "DB_STARTING_UP",
+      message: "Database is starting up. Wait a moment and retry.",
+    };
+  }
+  if (/EROFS|read-only file system|ENOENT|EACCES|EPERM/i.test(combined)) {
+    return {
+      code: "DB_STORAGE_UNAVAILABLE",
+      message: "Workspace storage is temporarily unavailable. Please try again shortly.",
+    };
+  }
+  return { code: "DB_UNKNOWN", message: fallback };
+}
+
 export function classifyDbError(
   error: unknown,
   fallback = "Service temporarily unavailable. Please try again."
 ): string {
-  const raw = error instanceof Error ? error.message : String(error || "");
-  if (/password authentication failed|28P01/i.test(raw)) {
-    return "Database authentication failed. Please contact the workspace administrator.";
-  }
-  if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|getaddrinfo/i.test(raw)) {
-    return "Database connection is currently unavailable. Please try again shortly.";
-  }
-  if (/57P03|starting up/i.test(raw)) {
-    return "Database is starting up. Wait a moment and retry.";
-  }
-  if (/Tenant or user not found|XX000/i.test(raw)) {
-    return "Database configuration error. Please contact the workspace administrator.";
-  }
-  if (/EROFS|read-only file system|ENOENT|EACCES|EPERM/i.test(raw)) {
-    return "Workspace storage is temporarily unavailable. Please try again shortly.";
-  }
-  return fallback;
+  return classifyDbErrorDetail(error, fallback).message;
 }
 
 export function logServerError(

@@ -70,7 +70,10 @@ export default function DashboardPage() {
     setError(null);
     try {
       const res = await fetch("/api/dashboard", { cache: "no-store" });
-      if (!res.ok) throw new Error("Failed to load overview metrics.");
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errBody.error || "Failed to load overview metrics.");
+      }
       const body = (await res.json()) as DashboardData;
       if (seq !== reqSeqRef.current) return;
       setData(body);

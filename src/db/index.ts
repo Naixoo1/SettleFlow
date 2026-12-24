@@ -33,8 +33,8 @@ const globalForDb = globalThis as unknown as {
 
 const DB_URL_ENV_KEYS = [
   "DATABASE_URL",
-  "POSTGRES_PRISMA_URL",
   "POSTGRES_URL",
+  "POSTGRES_PRISMA_URL",
   "POSTGRES_URL_NON_POOLING",
   "SUPABASE_DB_URL",
 ] as const;
@@ -83,10 +83,70 @@ export function resolvePgliteDataDir(
     : "./.pglite-data";
 }
 
+const NON_PG_STARTUP_PARAMS = [
+  "pgbouncer",
+  "supa",
+  "connection_limit",
+  "pool_timeout",
+  "schema",
+  "channel_binding",
+  "sslmode",
+  "sslrootcert",
+] as const;
+
+function repairUnencodedPassword(rawUrl: string): string {
+  const schemeEnd = rawUrl.indexOf("://");
+  if (schemeEnd < 0) return rawUrl;
+  const afterScheme = rawUrl.slice(schemeEnd + 3);
+  const atIndex = afterScheme.lastIndexOf("@");
+  if (atIndex < 0) return rawUrl;
+  const userInfo = afterScheme.slice(0, atIndex);
+  const hostAndTail = afterScheme.slice(atIndex + 1);
+  const colonIndex = userInfo.indexOf(":");
+  if (colonIndex < 0) return rawUrl;
+  const user = userInfo.slice(0, colonIndex);
+  const pass = userInfo.slice(colonIndex + 1);
+  const safePass = pass.replace(/%(?![0-9A-Fa-f]{2})|[^A-Za-z0-9\-._~%]/g, (ch) =>
+    encodeURIComponent(ch)
+  );
+  return `${rawUrl.slice(0, schemeEnd + 3)}${user}:${safePass}@${hostAndTail}`;
+}
+
+export function normalizePostgresUrl(rawUrl: string): {
+  url: string;
+  ssl: "require" | false;
+} {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    parsed = new URL(repairUnencodedPassword(rawUrl));
+  }
+  const sslmode = parsed.searchParams.get("sslmode")?.toLowerCase();
+  for (const param of NON_PG_STARTUP_PARAMS) {
+    parsed.searchParams.delete(param);
+  }
+  const host = parsed.hostname.toLowerCase();
+  const isLocal = host === "localhost" || host === "127.0.0.1" || host === "::1";
+  const ssl: "require" | false = !isLocal && sslmode !== "disable" ? "require" : false;
+  return { url: parsed.toString(), ssl };
+}
+
+function createPostgresClient(rawUrl: string) {
+  const { url, ssl } = normalizePostgresUrl(rawUrl);
+  const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+  return postgres(url, {
+    prepare: false,
+    ssl,
+    connect_timeout: 10,
+    max: isServerless ? 3 : 10,
+  });
+}
+
 function createDbContainer(): DbContainer {
   const diag = inspectDatabaseUrlConfig();
   if (diag.url) {
-    const client = postgres(diag.url, { prepare: false });
+    const client = createPostgresClient(diag.url);
     const db = drizzlePostgres(client, { schema });
     return {
       db,
@@ -338,7 +398,7 @@ export async function ensureDbReady(): Promise<AppDb> {
         if (!databaseUrl) {
           throw new Error("DATABASE_URL is not configured.");
         }
-        const sql = postgres(databaseUrl, { prepare: false });
+        const sql = createPostgresClient(databaseUrl);
         try {
           for (const ddl of DDL_STATEMENTS) {
             await sql.unsafe(ddl);
