@@ -28,6 +28,9 @@ Built for **Software Development, Tech League 2026 (GDG on Campus IPB University
 5. **Agent Trace Panel and Human-in-the-Loop Approval Gates**
    - Decomposes compound user prompts into sub-tasks, polls live tool-calling steps (`inputJson`, `outputJson`, `durationMs`, status badges) via `clientRunId`, and supports **Cancel**, **Retry Run**, and inline `LOCAL_FALLBACK` reason notices.
    - Pauses at mandatory Approval Gates with inline editing and optional `decisionNotes` before executing database writes or external dispatches.
+6. **Light Editorial Workspace & Accessibility**
+   - Unified light workspace theme across the left navigation sidebar, warm cream canvas, and right Agent Copilot panel, framed with CSS design tokens (`--sf-*`) in `src/app/globals.css`.
+   - WCAG AA contrast pairings, SSR route titles across workspace and legal routes, visible form labels, `>=44px` tap targets, keyboard `Escape` modal dismissal, and `prefers-reduced-motion` support.
 
 ### Mapping to Tech League 2026 AI Agent Criteria
 
@@ -163,7 +166,7 @@ SettleFlow follows a **no-login-barrier** evaluation workflow:
 - **CI**: `.github/workflows/ci.yml` runs `tsc --noEmit`, `npm test`, `npm run build`, and `npm audit --omit=dev --audit-level=high` on pushes and PRs.
 - **Security notes**: Rotate any DB password or API key shared outside `.env.local` before pushing publicly. Supabase tables have Row Level Security enabled; full per-user Supabase Auth is intentionally deferred until after the no-login competition demo window. Set `ADMIN_ACCESS_TOKEN` and `ALLOW_PAYMENT_SIMULATOR=false` before exposing real customer data.
 - **Database backups & restore**: Enable automated backups in Supabase (**Database -> Backups**) or run `pg_dump "$DATABASE_URL" -Fc -f backup.dump`. Test restores periodically on a separate Supabase branch or scratch Postgres instance (`pg_restore --clean --no-owner -d "$TEST_DB_URL" backup.dump`) and compare row counts across all 11 tables.
-- **Deploy rollback plan**: Keep schema changes additive so older builds keep working. If a production deploy breaks, roll back immediately via **Vercel -> Deployments -> Instant Rollback** to the last healthy build, verify `/api/health` returns `200`, and only then revert the commit on `main`.
+- **Deploy & rollback plan**: Pushes to `main` trigger Vercel automatic redeploys when the repository is linked. Set `DATABASE_URL`, `AUTO_RUN_DDL=false`, `GEMINI_API_KEY`, `GEMINI_MODEL`, and `NEXT_PUBLIC_APP_URL` in Vercel Project Settings (plus optional `ADMIN_ACCESS_TOKEN` and `ALLOW_PAYMENT_SIMULATOR=false`). Keep schema changes additive so older builds keep working. If a production deploy breaks, roll back immediately via **Vercel -> Deployments -> Instant Rollback** to the last healthy build, verify `/api/health` returns `200`, and only then revert the commit on `main`.
 - **External checklists (manual dashboards)**: Configure spend caps/alerts (Google AI Studio, Supabase, Vercel), uptime monitoring pointing to `/api/health`, preview/staging environments, custom domain SSL, and DNS SPF/DKIM/DMARC records when sending mail via Resend.
 
 ## License & Acknowledgments

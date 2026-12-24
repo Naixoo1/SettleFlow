@@ -120,7 +120,12 @@ export default function PaymentCheckoutPage() {
         </div>
 
         {loading ? (
-          <div className="h-64 animate-pulse rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)]" />
+          <div
+            role="status"
+            className="h-64 animate-pulse rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)]"
+          >
+            <span className="sr-only">Loading invoice checkout details...</span>
+          </div>
         ) : error && !invoice ? (
           <div className="rounded-[var(--sf-radius)] border border-rose-200 bg-[var(--sf-danger-soft)] p-6 text-sm text-[var(--sf-danger)]">
             {error}
@@ -128,7 +133,7 @@ export default function PaymentCheckoutPage() {
         ) : invoice ? (
           <div className="rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)] p-6">
             <div className="border-b border-[var(--sf-border)] pb-4">
-              <p className="text-xs font-medium uppercase tracking-wide text-[var(--sf-ink-secondary)]">
+              <p className="text-xs font-medium text-[var(--sf-ink-muted)]">
                 {invoice.profile?.businessName || "Merchant Checkout"}
               </p>
               <h1 className="font-mono-code mt-1 text-xl font-semibold text-[var(--sf-ink)]">
@@ -184,7 +189,7 @@ export default function PaymentCheckoutPage() {
                   type="button"
                   disabled={submitting}
                   onClick={() => simulatePayment(invoice.balanceDue)}
-                  className="min-h-[44px] w-full cursor-pointer rounded-[var(--sf-radius)] bg-[var(--sf-accent)] px-4 text-sm font-semibold text-white hover:bg-[var(--sf-accent-hover)] disabled:opacity-60"
+                  className="min-h-[44px] w-full rounded-[var(--sf-radius)] bg-[var(--sf-cta)] px-4 text-sm font-semibold text-[var(--sf-cta-ink)] transition-colors hover:bg-[var(--sf-cta-hover)] disabled:opacity-60"
                 >
                   {submitting
                     ? "Sending Webhook..."
@@ -237,7 +242,7 @@ export default function PaymentCheckoutPage() {
                 </p>
                 <Link
                   href="/reconciliation"
-                  className="mt-3 inline-flex min-h-[38px] items-center rounded bg-[var(--sf-success)] px-3 text-xs font-semibold text-white"
+                  className="mt-3 inline-flex min-h-[44px] items-center rounded-[var(--sf-radius)] bg-[var(--sf-success)] px-4 text-xs font-semibold text-white"
                 >
                   Review in Reconciliation
                 </Link>

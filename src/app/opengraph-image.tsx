@@ -15,8 +15,8 @@ export default function OpenGraphImage() {
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          background: "#0f172a",
-          color: "#f8fafc",
+          background: "#0b1f3a",
+          color: "#faf7f2",
           padding: "72px",
         }}
       >
@@ -26,22 +26,22 @@ export default function OpenGraphImage() {
               width: 56,
               height: 56,
               borderRadius: 12,
-              background: "#3730a3",
+              background: "#f2741f",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
               fontSize: 26,
               fontWeight: 700,
-              color: "#ffffff",
+              color: "#0b1f3a",
             }}
           >
             SF
           </div>
-          <span style={{ fontSize: 30, fontWeight: 600 }}>{APP_NAME}</span>
+          <span style={{ fontSize: 32, fontWeight: 600 }}>{APP_NAME}</span>
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-          <div style={{ fontSize: 60, fontWeight: 700, lineHeight: 1.1 }}>
+          <div style={{ fontSize: 58, fontWeight: 700, lineHeight: 1.12 }}>
             Quote-to-cash billing copilot for service SMEs
           </div>
           <div style={{ fontSize: 26, color: "#cbd5e1", maxWidth: 920 }}>
@@ -49,8 +49,8 @@ export default function OpenGraphImage() {
           </div>
         </div>
 
-        <div style={{ fontSize: 20, color: "#94a3b8" }}>
-          Extract Contracts | PDF Invoices | Bank Reconciliation | Human Approval Gates
+        <div style={{ fontSize: 20, color: "#cbd5e1" }}>
+          Contract Extraction | PDF Invoices | Bank Reconciliation | Human Approval Gates
         </div>
       </div>
     ),

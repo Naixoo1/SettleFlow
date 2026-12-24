@@ -26,6 +26,24 @@ interface ShellSummary {
   inboxCount: number;
 }
 
+const PAGE_LABELS: Record<string, string> = {
+  "/dashboard": "Overview",
+  "/projects": "Intake & Projects",
+  "/invoices": "Invoices",
+  "/reconciliation": "Reconciliation",
+  "/inbox": "Client Inbox",
+  "/settings": "Clients & Settings",
+};
+
+function getInitials(name: string | null): string {
+  if (!name?.trim()) return "WS";
+  const parts = name.trim().split(/\s+/);
+  return parts
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || "")
+    .join("");
+}
+
 export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const {
@@ -131,17 +149,29 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
     { href: "/settings", label: "Clients & Settings", icon: SlidersIcon, badge: 0 },
   ];
 
+  const currentSection =
+    PAGE_LABELS[
+      Object.keys(PAGE_LABELS).find(
+        (key) => pathname === key || pathname.startsWith(`${key}/`)
+      ) || ""
+    ] || "Overview";
+
   const NavContent = (
-    <div className="flex h-full flex-col bg-[var(--sf-surface)]">
-      <div className="flex items-center justify-between border-b border-[var(--sf-border)] px-4 py-3.5">
-        <Link href="/" className="text-lg font-semibold tracking-tight text-[var(--sf-ink)]">
-          {APP_NAME}
+    <div className="flex h-full flex-col bg-[var(--sf-surface)] text-[var(--sf-ink)]">
+      <div className="flex items-center justify-between border-b border-[var(--sf-border)] px-4 py-4">
+        <Link href="/" className="flex items-center gap-2.5">
+          <span className="inline-flex h-8 w-8 items-center justify-center rounded-md border-b-2 border-[var(--sf-orange)] bg-[var(--sf-navy)] text-xs font-bold text-[var(--sf-bg)]">
+            SF
+          </span>
+          <span className="font-display text-xl font-semibold tracking-tight text-[var(--sf-navy)]">
+            {APP_NAME}
+          </span>
         </Link>
         <button
           type="button"
           onClick={() => setNavOpenMobile(false)}
           aria-label="Close navigation"
-          className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-[var(--sf-radius)] text-[var(--sf-ink-secondary)] hover:bg-[var(--sf-surface-subtle)] lg:hidden"
+          className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--sf-radius)] text-[var(--sf-ink-secondary)] transition-colors hover:bg-[var(--sf-surface-subtle)] hover:text-[var(--sf-navy)] lg:hidden"
         >
           <CloseIcon />
         </button>
@@ -156,24 +186,33 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
               key={item.href}
               href={item.href}
               onClick={() => setNavOpenMobile(false)}
-              className={`flex min-h-[44px] items-center justify-between rounded-[var(--sf-radius)] px-3 text-sm font-medium transition-colors ${
+              aria-current={active ? "page" : undefined}
+              className={`flex min-h-[44px] items-center justify-between rounded-[var(--sf-radius)] border-l-2 px-3 text-sm font-medium transition-colors ${
                 active
-                  ? "bg-[var(--sf-accent-soft)] text-[var(--sf-accent)]"
-                  : "text-[var(--sf-ink-secondary)] hover:bg-[var(--sf-surface-subtle)] hover:text-[var(--sf-ink)]"
+                  ? "border-[var(--sf-orange-ink)] bg-[var(--sf-orange-soft)] text-[var(--sf-navy)]"
+                  : "border-transparent text-[var(--sf-ink-secondary)] hover:bg-[var(--sf-surface-subtle)] hover:text-[var(--sf-navy)]"
               }`}
             >
               <span className="flex items-center gap-2.5">
-                <Icon className="h-4 w-4 shrink-0" />
+                <Icon
+                  className={`h-4 w-4 shrink-0 ${
+                    active ? "text-[var(--sf-orange-ink)]" : "text-[var(--sf-ink-muted)]"
+                  }`}
+                />
                 <span>{item.label}</span>
               </span>
               {item.badge > 0 && (
                 <span
-                  className={`tabular-nums rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                  className={`tabular-nums rounded px-2 py-0.5 text-[11px] font-semibold ${
                     item.badgeTone === "danger"
                       ? "bg-[var(--sf-danger-soft)] text-[var(--sf-danger)]"
                       : item.badgeTone === "warning"
-                        ? "bg-[var(--sf-warning-soft)] text-[var(--sf-warning)]"
-                        : "bg-[var(--sf-surface-subtle)] text-[var(--sf-ink-secondary)]"
+                        ? active
+                          ? "bg-[var(--sf-surface)] text-[var(--sf-orange-ink)]"
+                          : "bg-[var(--sf-orange-soft)] text-[var(--sf-orange-ink)]"
+                        : active
+                          ? "bg-[var(--sf-surface)] text-[var(--sf-ink-secondary)]"
+                          : "bg-[var(--sf-surface-subtle)] text-[var(--sf-ink-secondary)]"
                   }`}
                 >
                   {item.badge}
@@ -185,76 +224,77 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
       </nav>
 
       <div className="border-t border-[var(--sf-border)] p-3">
-        <div className="rounded-[var(--sf-radius)] bg-[var(--sf-bg)] p-3 text-xs">
-          <p className="font-medium text-[var(--sf-ink)]">
-            {summary.businessName || "Profile Not Configured"}
-          </p>
-          <p className="mt-0.5 truncate text-[11px] text-[var(--sf-ink-secondary)]">
-            {summary.aiLabel}
-          </p>
-        </div>
+        <Link
+          href="/settings"
+          className="flex items-center gap-2.5 rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-bg)] p-3 text-xs transition-colors hover:bg-[var(--sf-surface-subtle)]"
+        >
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[var(--sf-blue)] text-[11px] font-semibold text-white">
+            {getInitials(summary.businessName)}
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate font-semibold text-[var(--sf-ink)]">
+              {summary.businessName || "Setup Workspace Profile"}
+            </span>
+            <span className="mt-0.5 block truncate text-[11px] text-[var(--sf-ink-muted)]">
+              {summary.aiLabel}
+            </span>
+          </span>
+        </Link>
       </div>
     </div>
   );
 
   return (
     <div className="flex min-h-screen bg-[var(--sf-bg)] text-[var(--sf-ink)]">
-      {/* Desktop Left Sidebar */}
-      <aside className="hidden w-[236px] shrink-0 border-r border-[var(--sf-border)] lg:block">
+      <aside className="hidden w-[240px] shrink-0 border-r border-[var(--sf-border)] bg-[var(--sf-surface)] lg:block">
         <div className="sticky top-0 h-screen">{NavContent}</div>
       </aside>
 
-      {/* Mobile Nav Drawer */}
       {navOpenMobile && (
         <div className="fixed inset-0 z-40 flex lg:hidden" role="dialog" aria-modal="true">
           <div
-            className="fixed inset-0 bg-slate-900/40"
+            className="fixed inset-0 bg-[var(--sf-scrim)]"
             onClick={() => setNavOpenMobile(false)}
           />
-          <div className="relative z-10 w-64 max-w-[85vw] border-r border-[var(--sf-border)]">
+          <div className="relative z-10 w-64 max-w-[85vw] border-r border-[var(--sf-border)] bg-[var(--sf-surface)]">
             {NavContent}
           </div>
         </div>
       )}
 
-      {/* Center Column */}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--sf-border)] bg-[var(--sf-surface)] px-4 py-2.5 sm:px-6">
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
               onClick={() => setNavOpenMobile(true)}
               aria-label="Open navigation menu"
-              className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-[var(--sf-radius)] border border-[var(--sf-border)] text-[var(--sf-ink)] hover:bg-[var(--sf-surface-subtle)] lg:hidden"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] px-3 text-xs font-medium text-[var(--sf-ink)] transition-colors hover:bg-[var(--sf-surface-subtle)] lg:hidden"
             >
-              <MenuIcon />
+              <MenuIcon className="h-4 w-4" />
+              <span>Menu</span>
             </button>
-            {summary.businessName ? (
-              <span className="text-sm font-medium text-[var(--sf-ink)]">
-                {summary.businessName}
+            <p className="truncate text-xs text-[var(--sf-ink-muted)]">
+              <span>Workspace</span>
+              <span className="mx-1.5" aria-hidden="true">
+                /
               </span>
-            ) : (
-              <Link
-                href="/settings"
-                className="inline-flex min-h-[40px] items-center rounded-[var(--sf-radius)] border border-amber-200 bg-[var(--sf-warning-soft)] px-3 text-xs font-medium text-[var(--sf-warning)] hover:opacity-90"
-              >
-                Setup Business Profile
-              </Link>
-            )}
+              <span className="font-semibold text-[var(--sf-ink)]">{currentSection}</span>
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={openApprovalsQueue}
-              className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-[var(--sf-radius)] border px-3 text-xs font-semibold ${
+              className={`inline-flex min-h-[44px] items-center gap-2 rounded-[var(--sf-radius)] border px-3 text-xs font-semibold transition-colors ${
                 summary.pendingApprovalsCount > 0
-                  ? "border-amber-300 bg-[var(--sf-warning-soft)] text-[var(--sf-warning)]"
-                  : "border-[var(--sf-border)] bg-[var(--sf-surface)] text-[var(--sf-ink-secondary)]"
+                  ? "border-[var(--sf-orange-ink)] bg-[var(--sf-orange-soft)] text-[var(--sf-orange-ink)]"
+                  : "border-[var(--sf-border-strong)] bg-[var(--sf-surface)] text-[var(--sf-ink-secondary)] hover:bg-[var(--sf-surface-subtle)]"
               }`}
             >
               <span>Approvals</span>
-              <span className="tabular-nums rounded-full bg-[var(--sf-surface)] px-2 py-0.5 text-[11px] border border-[var(--sf-border)]">
+              <span className="tabular-nums rounded bg-[var(--sf-surface)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--sf-ink)]">
                 {summary.pendingApprovalsCount}
               </span>
             </button>
@@ -262,7 +302,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => setClearModalOpen(true)}
-              className="inline-flex min-h-[44px] cursor-pointer items-center rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-3 text-xs font-medium text-[var(--sf-ink-secondary)] hover:bg-[var(--sf-surface-subtle)] hover:text-[var(--sf-ink)]"
+              className="inline-flex min-h-[44px] items-center rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-3 text-xs font-medium text-[var(--sf-ink-secondary)] transition-colors hover:bg-[var(--sf-surface-subtle)] hover:text-[var(--sf-ink)]"
             >
               Clear All Data
             </button>
@@ -270,28 +310,26 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => setCopilotOpenMobile(true)}
-              className="inline-flex min-h-[44px] cursor-pointer items-center rounded-[var(--sf-radius)] bg-[var(--sf-accent)] px-3.5 text-xs font-semibold text-white hover:bg-[var(--sf-accent-hover)] xl:hidden"
+              className="inline-flex min-h-[44px] items-center rounded-[var(--sf-radius)] bg-[var(--sf-cta)] px-3.5 text-xs font-semibold text-[var(--sf-cta-ink)] transition-colors hover:bg-[var(--sf-cta-hover)] xl:hidden"
             >
               Open Copilot
             </button>
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6">{children}</main>
+        <main className="mx-auto w-full max-w-6xl flex-1 p-4 sm:p-6">{children}</main>
       </div>
 
-      {/* Desktop Right Copilot Sidebar */}
-      <aside className="hidden w-[410px] shrink-0 border-l border-[var(--sf-border)] xl:block">
+      <aside className="hidden w-[400px] shrink-0 border-l border-[var(--sf-border)] bg-[var(--sf-surface)] xl:block">
         <div className="sticky top-0 h-screen">
           <CopilotSidebar />
         </div>
       </aside>
 
-      {/* Mobile/Tablet Copilot Drawer */}
       {copilotOpenMobile && (
         <div className="fixed inset-0 z-40 flex justify-end xl:hidden" role="dialog" aria-modal="true">
           <div
-            className="fixed inset-0 bg-slate-900/40"
+            className="fixed inset-0 bg-[var(--sf-scrim)]"
             onClick={() => setCopilotOpenMobile(false)}
           />
           <div className="relative z-10 h-full w-full max-w-md border-l border-[var(--sf-border)] bg-[var(--sf-surface)]">
@@ -300,16 +338,18 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      {/* Clear All Data Confirmation Modal */}
       {clearModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--sf-scrim)] p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="clear-modal-title"
         >
-          <div className="w-full max-w-md rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)] p-6">
-            <h2 id="clear-modal-title" className="text-base font-semibold text-[var(--sf-ink)]">
+          <div className="w-full max-w-md rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)] p-6 shadow-lg">
+            <h2
+              id="clear-modal-title"
+              className="font-display text-lg font-semibold text-[var(--sf-ink)]"
+            >
               Clear all workspace records?
             </h2>
             <p className="mt-2 text-sm text-[var(--sf-ink-secondary)]">
@@ -321,7 +361,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => setClearModalOpen(false)}
-                className="min-h-[44px] cursor-pointer rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-4 text-sm font-medium text-[var(--sf-ink)] hover:bg-[var(--sf-surface-subtle)]"
+                className="min-h-[44px] rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-4 text-sm font-medium text-[var(--sf-ink)] transition-colors hover:bg-[var(--sf-surface-subtle)]"
               >
                 Cancel
               </button>
@@ -329,7 +369,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
                 type="button"
                 disabled={clearing}
                 onClick={handleClearAllData}
-                className="min-h-[44px] cursor-pointer rounded-[var(--sf-radius)] bg-[var(--sf-danger)] px-4 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-60"
+                className="min-h-[44px] rounded-[var(--sf-radius)] bg-[var(--sf-danger)] px-4 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
               >
                 {clearing ? "Clearing..." : "Confirm Clear All"}
               </button>

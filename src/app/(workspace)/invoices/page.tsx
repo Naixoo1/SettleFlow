@@ -124,7 +124,7 @@ export default function InvoicesPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--sf-ink)]">
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-[var(--sf-navy)] sm:text-3xl">
             Invoices &amp; Payment Links
           </h1>
           <p className="mt-1 text-sm text-[var(--sf-ink-secondary)]">
@@ -139,13 +139,12 @@ export default function InvoicesPage() {
               "Find pending milestones and prepare invoice drafts for approval."
             )
           }
-          className="min-h-[44px] cursor-pointer rounded-[var(--sf-radius)] bg-[var(--sf-accent)] px-4 text-sm font-semibold text-white hover:bg-[var(--sf-accent-hover)]"
+          className="min-h-[44px] rounded-[var(--sf-radius)] bg-[var(--sf-cta)] px-4 text-sm font-semibold text-[var(--sf-cta-ink)] transition-colors hover:bg-[var(--sf-cta-hover)]"
         >
           Prepare Pending Invoices
         </button>
       </div>
 
-      {/* Filters */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1.5">
           {STATUS_TABS.map((tab) => (
@@ -153,10 +152,10 @@ export default function InvoicesPage() {
               key={tab}
               type="button"
               onClick={() => setStatusFilter(tab)}
-              className={`min-h-[40px] cursor-pointer rounded-[var(--sf-radius)] px-3 text-xs font-semibold ${
+              className={`min-h-[44px] rounded-[var(--sf-radius)] px-3 text-xs font-semibold transition-colors ${
                 statusFilter === tab
-                  ? "bg-[var(--sf-accent)] text-white"
-                  : "border border-[var(--sf-border)] bg-[var(--sf-surface)] text-[var(--sf-ink-secondary)] hover:text-[var(--sf-ink)]"
+                  ? "bg-[var(--sf-navy)] text-white"
+                  : "border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] text-[var(--sf-ink-secondary)] hover:text-[var(--sf-ink)]"
               }`}
             >
               {tab}
@@ -170,21 +169,26 @@ export default function InvoicesPage() {
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search invoice, client, or project..."
           aria-label="Search invoices"
-          className="min-h-[40px] w-full rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-3 text-xs text-[var(--sf-ink)] sm:w-64"
+          className="min-h-[44px] w-full rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-3 text-xs text-[var(--sf-ink)] sm:w-64"
         />
       </div>
 
       {actionError && (
         <div
           role="alert"
-          className="rounded-[var(--sf-radius)] border border-rose-200 bg-[var(--sf-danger-soft)] px-4 py-3 text-xs text-[var(--sf-danger)]"
+          className="rounded-[var(--sf-radius)] border border-rose-300 bg-[var(--sf-danger-soft)] px-4 py-3 text-xs text-[var(--sf-danger)]"
         >
           {actionError}
         </div>
       )}
 
       {loading ? (
-        <div className="h-44 animate-pulse rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)]" />
+        <div
+          role="status"
+          className="h-44 animate-pulse rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)]"
+        >
+          <span className="sr-only">Loading invoices...</span>
+        </div>
       ) : error ? (
         <div
           role="alert"
@@ -277,7 +281,7 @@ export default function InvoicesPage() {
                       <button
                         type="button"
                         onClick={() => setPdfPreviewInvoice(inv)}
-                        className="min-h-[36px] cursor-pointer rounded border border-[var(--sf-border-strong)] px-2.5 text-[11px] font-medium text-[var(--sf-ink)] hover:bg-[var(--sf-surface-subtle)]"
+                        className="min-h-[44px] rounded border border-[var(--sf-border-strong)] px-3 text-xs font-medium text-[var(--sf-ink)] hover:bg-[var(--sf-surface-subtle)]"
                       >
                         PDF
                       </button>
@@ -287,14 +291,14 @@ export default function InvoicesPage() {
                           <>
                             <Link
                               href={inv.paymentLinkUrl}
-                              className="inline-flex min-h-[36px] items-center rounded border border-[var(--sf-border-strong)] px-2.5 text-[11px] font-medium text-[var(--sf-accent)] hover:bg-[var(--sf-accent-soft)]"
+                              className="inline-flex min-h-[44px] items-center rounded border border-[var(--sf-border-strong)] px-3 text-xs font-medium text-[var(--sf-accent)] hover:bg-[var(--sf-accent-soft)]"
                             >
                               Pay Link
                             </Link>
                             <button
                               type="button"
                               onClick={() => handleCopyLink(inv)}
-                              className="min-h-[36px] cursor-pointer rounded border border-[var(--sf-border-strong)] px-2.5 text-[11px] font-medium text-[var(--sf-ink-secondary)] hover:text-[var(--sf-ink)]"
+                              className="min-h-[44px] rounded border border-[var(--sf-border-strong)] px-3 text-xs font-medium text-[var(--sf-ink-secondary)] hover:text-[var(--sf-ink)]"
                             >
                               {copiedId === inv.id ? "Copied" : "Copy Link"}
                             </button>
@@ -309,7 +313,7 @@ export default function InvoicesPage() {
                                 `Draft a follow-up reminder for invoice ${inv.invoiceNumber}.`
                               )
                             }
-                            className="min-h-[36px] cursor-pointer rounded border border-[var(--sf-border-strong)] px-2.5 text-[11px] font-medium text-[var(--sf-ink-secondary)] hover:text-[var(--sf-ink)]"
+                            className="min-h-[44px] rounded border border-[var(--sf-border-strong)] px-3 text-xs font-medium text-[var(--sf-ink-secondary)] hover:text-[var(--sf-ink)]"
                           >
                             Follow Up
                           </button>
@@ -320,7 +324,7 @@ export default function InvoicesPage() {
                           <button
                             type="button"
                             onClick={() => setCancelTarget(inv)}
-                            className="min-h-[36px] cursor-pointer rounded border border-rose-200 px-2.5 text-[11px] font-medium text-[var(--sf-danger)] hover:bg-[var(--sf-danger-soft)]"
+                            className="min-h-[44px] rounded border border-rose-300 px-3 text-xs font-medium text-[var(--sf-danger)] hover:bg-[var(--sf-danger-soft)]"
                           >
                             Cancel
                           </button>
@@ -353,7 +357,7 @@ export default function InvoicesPage() {
                 <a
                   href={`/api/invoices/${pdfPreviewInvoice.id}/pdf`}
                   download
-                  className="inline-flex min-h-[40px] items-center rounded-[var(--sf-radius)] bg-[var(--sf-accent)] px-3 text-xs font-semibold text-white"
+                  className="inline-flex min-h-[44px] items-center rounded-[var(--sf-radius)] bg-[var(--sf-accent)] px-3 text-xs font-semibold text-white"
                 >
                   Download PDF
                 </a>
@@ -361,7 +365,7 @@ export default function InvoicesPage() {
                   type="button"
                   onClick={() => setPdfPreviewInvoice(null)}
                   aria-label="Close PDF preview"
-                  className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-[var(--sf-radius)] text-[var(--sf-ink-secondary)] hover:bg-[var(--sf-surface-subtle)]"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--sf-radius)] text-[var(--sf-ink-secondary)] hover:bg-[var(--sf-surface-subtle)]"
                 >
                   <CloseIcon />
                 </button>

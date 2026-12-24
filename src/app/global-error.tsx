@@ -11,22 +11,24 @@ export default function GlobalError({
 }) {
   return (
     <html lang="en">
-      <body className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12 text-slate-900">
+      <body className="flex min-h-screen items-center justify-center bg-[var(--sf-bg)] px-4 py-12 text-[var(--sf-ink)]">
         <div
           role="alert"
-          className="w-full max-w-md rounded-xl border border-rose-200 bg-white p-8 text-center"
+          className="w-full max-w-md rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] p-8 text-center"
         >
-          <p className="font-mono text-xs font-semibold uppercase text-rose-700">
-            500 | SettleFlow
+          <p className="text-xs font-semibold text-[var(--sf-danger)]">
+            Error 500 | SettleFlow
           </p>
-          <h1 className="mt-2 text-xl font-semibold">Application error</h1>
-          <p className="mt-2 text-sm text-slate-600">
+          <h1 className="font-display mt-2 text-xl font-semibold text-[var(--sf-navy)]">
+            Application error
+          </h1>
+          <p className="mt-2 text-sm text-[var(--sf-ink-secondary)]">
             {error.message || "Please reload the page to recover."}
           </p>
           <button
             type="button"
             onClick={reset}
-            className="mt-6 min-h-[44px] cursor-pointer rounded-lg bg-indigo-800 px-5 text-sm font-semibold text-white"
+            className="mt-6 min-h-[44px] rounded-[var(--sf-radius)] bg-[var(--sf-cta)] px-5 text-sm font-semibold text-[var(--sf-cta-ink)]"
           >
             Reload App
           </button>

@@ -13,12 +13,12 @@ export default function Icon() {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          background: "#3730a3",
-          color: "#ffffff",
+          background: "#0b1f3a",
+          color: "#faf7f2",
           borderRadius: 7,
-          fontSize: 15,
+          borderBottom: "3px solid #f2741f",
+          fontSize: 14,
           fontWeight: 700,
-          letterSpacing: -0.5,
         }}
       >
         SF

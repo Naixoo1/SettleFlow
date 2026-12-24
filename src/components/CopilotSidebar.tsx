@@ -265,14 +265,13 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
             type="button"
             onClick={onCloseMobile}
             aria-label="Close Copilot panel"
-            className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-[var(--sf-radius)] text-[var(--sf-ink-secondary)] hover:bg-[var(--sf-surface-subtle)] xl:hidden"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--sf-radius)] text-[var(--sf-ink-secondary)] hover:bg-[var(--sf-surface-subtle)] xl:hidden"
           >
             <CloseIcon />
           </button>
         )}
       </div>
 
-      {/* Prompt Form */}
       <form
         onSubmit={handleRunAgent}
         className="border-b border-[var(--sf-border)] bg-[var(--sf-bg)] p-4"
@@ -334,7 +333,7 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
             <button
               type="submit"
               disabled={running}
-              className="inline-flex min-h-[44px] cursor-pointer items-center rounded-[var(--sf-radius)] bg-[var(--sf-accent)] px-4 text-xs font-semibold text-white hover:bg-[var(--sf-accent-hover)] disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex min-h-[44px] items-center rounded-[var(--sf-radius)] bg-[var(--sf-cta)] px-4 text-xs font-semibold text-[var(--sf-cta-ink)] transition-colors hover:bg-[var(--sf-cta-hover)] disabled:opacity-60"
             >
               {running ? "Running..." : "Run Agent"}
             </button>
@@ -364,7 +363,6 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
           </ul>
         )}
 
-        {/* Quick task prompts */}
         <div className="mt-2.5 flex flex-wrap gap-1.5">
           {[
             {
@@ -384,7 +382,7 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
               key={quick.label}
               type="button"
               onClick={() => setPrompt(quick.text)}
-              className="cursor-pointer rounded-md border border-[var(--sf-border)] bg-[var(--sf-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--sf-ink-secondary)] hover:border-[var(--sf-accent)] hover:text-[var(--sf-accent)]"
+              className="min-h-[44px] rounded-md border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-2.5 text-[11px] font-medium text-[var(--sf-ink-secondary)] transition-colors hover:border-[var(--sf-accent)] hover:text-[var(--sf-accent)]"
             >
               {quick.label}
             </button>
@@ -403,13 +401,13 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
         {runError && (
           <div
             role="alert"
-            className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-rose-200 bg-[var(--sf-danger-soft)] px-3 py-2 text-xs text-[var(--sf-danger)]"
+            className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-rose-300 bg-[var(--sf-danger-soft)] px-3 py-2 text-xs text-[var(--sf-danger)]"
           >
             <span>{runError}</span>
             <button
               type="button"
               onClick={() => void handleRunAgent()}
-              className="min-h-[36px] shrink-0 cursor-pointer rounded bg-[var(--sf-danger)] px-2.5 text-[11px] font-semibold text-white"
+              className="min-h-[44px] shrink-0 rounded bg-[var(--sf-danger)] px-3 text-xs font-semibold text-white"
             >
               Retry Run
             </button>
@@ -417,7 +415,6 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
         )}
       </form>
 
-      {/* Tabs */}
       <div className="grid grid-cols-2 border-b border-[var(--sf-border)] bg-[var(--sf-surface)]">
         <button
           type="button"
@@ -530,7 +527,7 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
                       >
                         <span className="text-[var(--sf-ink)]">{st.title}</span>
                         <span
-                          className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                          className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold ${
                             st.status === "done"
                               ? "bg-[var(--sf-success-soft)] text-[var(--sf-success)]"
                               : st.status === "waiting_approval"
@@ -547,10 +544,9 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
                   </ul>
                 </div>
 
-                {/* Tool Trace */}
                 <div className="space-y-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--sf-ink-secondary)]">
-                    Execution Trace
+                  <h3 className="text-xs font-semibold text-[var(--sf-ink-secondary)]">
+                    Execution trace
                   </h3>
                   {steps.map((step) => (
                     <div
@@ -559,13 +555,13 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
                         step.status === "WARNING"
                           ? "border-amber-200 bg-[var(--sf-warning-soft)]/30"
                           : step.status === "FAILED" || step.status === "ERROR"
-                            ? "border-rose-200 bg-[var(--sf-danger-soft)]/40"
+                            ? "border-rose-300 bg-[var(--sf-danger-soft)]/40"
                             : "border-[var(--sf-border)] bg-[var(--sf-surface)]"
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <span className="font-mono-code text-[10px] font-semibold uppercase text-[var(--sf-accent)]">
+                          <span className="font-mono-code text-[11px] font-semibold text-[var(--sf-accent)]">
                             {step.stepType}
                             {step.toolName ? ` | ${step.toolName}` : ""}
                           </span>
@@ -575,7 +571,7 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
                         </div>
                         <div className="flex shrink-0 flex-col items-end gap-1">
                           <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                            className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${
                               step.status === "SUCCESS"
                                 ? "bg-[var(--sf-success-soft)] text-[var(--sf-success)]"
                                 : step.status === "WARNING"
@@ -647,7 +643,7 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
                 <button
                   type="button"
                   onClick={() => setShowResolvedGates((v) => !v)}
-                  className="min-h-[36px] cursor-pointer text-xs font-medium text-[var(--sf-ink-secondary)] hover:text-[var(--sf-ink)]"
+                  className="min-h-[44px] text-xs font-medium text-[var(--sf-ink-secondary)] hover:text-[var(--sf-ink)]"
                 >
                   {showResolvedGates ? "Hide" : "Show"} resolved gates ({resolvedGates.length})
                 </button>
@@ -891,7 +887,7 @@ function ApprovalGateCard({
       <div className="flex items-start justify-between gap-2">
         <div>
           <span
-            className={`inline-block rounded px-2 py-0.5 text-[10px] font-semibold uppercase ${
+            className={`inline-block rounded px-2 py-0.5 text-[11px] font-semibold ${
               gate.severity === "CRITICAL"
                 ? "bg-[var(--sf-danger-soft)] text-[var(--sf-danger)]"
                 : gate.severity === "WARNING"
@@ -1231,6 +1227,7 @@ function ApprovalGateCard({
                       setProjectDraft({ ...projectDraft, items: next });
                     }}
                     placeholder="Item name"
+                    aria-label={`Item ${idx + 1} name`}
                     className="col-span-4 rounded border border-[var(--sf-border-strong)] px-1.5 py-1 text-[11px]"
                   />
                   <input
@@ -1375,9 +1372,9 @@ function ApprovalGateCard({
               <button
                 type="button"
                 onClick={recalculateTotalsFromItems}
-                className="cursor-pointer rounded border border-[var(--sf-accent)] bg-[var(--sf-surface)] px-2 py-1 text-[11px] font-semibold text-[var(--sf-accent)] hover:bg-[var(--sf-accent-soft)]"
+                className="min-h-[44px] whitespace-nowrap rounded border border-[var(--sf-accent)] bg-[var(--sf-surface)] px-2.5 text-[11px] font-semibold text-[var(--sf-accent)] hover:bg-[var(--sf-accent-soft)]"
               >
-                Recalculate Totals from Items
+                Recalculate Totals
               </button>
             </div>
           </div>
@@ -1422,6 +1419,7 @@ function ApprovalGateCard({
                     type="text"
                     value={ms.name}
                     placeholder="Term name"
+                    aria-label={`Milestone ${idx + 1} name`}
                     onChange={(e) => {
                       const next = [...projectDraft.milestones];
                       next[idx] = { ...next[idx], name: e.target.value };
@@ -1562,9 +1560,9 @@ function ApprovalGateCard({
                     key={lang}
                     type="button"
                     onClick={() => regenerateFollowup(followupTier, lang)}
-                    className={`min-h-[30px] cursor-pointer rounded border text-[11px] font-semibold ${
+                    className={`min-h-[44px] rounded border text-xs font-semibold transition-colors ${
                       followupLanguage === lang
-                        ? "border-[var(--sf-accent)] bg-[var(--sf-accent)] text-white"
+                        ? "border-[var(--sf-navy)] bg-[var(--sf-navy)] text-white"
                         : "border-[var(--sf-border-strong)] bg-[var(--sf-surface)] text-[var(--sf-ink-secondary)] hover:text-[var(--sf-ink)]"
                     }`}
                   >

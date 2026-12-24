@@ -17,10 +17,10 @@ export default function AppError({
         role="alert"
         className="w-full max-w-md rounded-[var(--sf-radius)] border border-rose-200 bg-[var(--sf-surface)] p-8 text-center"
       >
-        <p className="font-mono-code text-xs font-semibold uppercase tracking-wide text-[var(--sf-danger)]">
+        <p className="font-mono-code text-xs font-semibold text-[var(--sf-danger)]">
           500 | {APP_NAME}
         </p>
-        <h1 className="mt-2 text-2xl font-semibold text-[var(--sf-ink)]">
+        <h1 className="font-display mt-2 text-2xl font-semibold text-[var(--sf-navy)]">
           Something went wrong
         </h1>
         <p className="mt-2 text-sm text-[var(--sf-ink-secondary)]">
@@ -35,7 +35,7 @@ export default function AppError({
           <button
             type="button"
             onClick={reset}
-            className="min-h-[44px] cursor-pointer rounded-[var(--sf-radius)] bg-[var(--sf-accent)] px-4 text-sm font-semibold text-white hover:bg-[var(--sf-accent-hover)]"
+            className="min-h-[44px] rounded-[var(--sf-radius)] bg-[var(--sf-cta)] px-4 text-sm font-semibold text-[var(--sf-cta-ink)] transition-colors hover:bg-[var(--sf-cta-hover)]"
           >
             Try Again
           </button>

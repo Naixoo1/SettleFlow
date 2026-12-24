@@ -83,7 +83,8 @@ export default function DashboardPage() {
 
   if (loading && !data) {
     return (
-      <div className="space-y-4">
+      <div role="status" className="space-y-4">
+        <span className="sr-only">Loading workspace overview...</span>
         <div className="h-8 w-56 animate-pulse rounded bg-[var(--sf-surface-subtle)]" />
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[0, 1, 2, 3].map((idx) => (
@@ -129,24 +130,24 @@ export default function DashboardPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--sf-ink)]">
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-[var(--sf-navy)] sm:text-3xl">
             Workspace Overview
           </h1>
           <p className="mt-1 text-sm text-[var(--sf-ink-secondary)]">
-            Live contract value, receivables, overdue risk, and pending agent approvals
+            Contract value, collected cash, overdue balance, and pending agent approvals
           </p>
         </div>
 
         <div className="flex flex-wrap gap-2">
           <Link
             href="/projects"
-            className="inline-flex min-h-[44px] items-center rounded-[var(--sf-radius)] bg-[var(--sf-accent)] px-4 text-sm font-semibold text-white hover:bg-[var(--sf-accent-hover)]"
+            className="inline-flex min-h-[44px] items-center rounded-[var(--sf-radius)] bg-[var(--sf-cta)] px-4 text-sm font-semibold text-[var(--sf-cta-ink)] transition-colors hover:bg-[var(--sf-cta-hover)]"
           >
             Upload Contract or RAB
           </Link>
           <Link
             href="/reconciliation"
-            className="inline-flex min-h-[44px] items-center rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-4 text-sm font-medium text-[var(--sf-ink)] hover:bg-[var(--sf-surface-subtle)]"
+            className="inline-flex min-h-[44px] items-center rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-4 text-sm font-medium text-[var(--sf-ink)] transition-colors hover:bg-[var(--sf-surface-subtle)]"
           >
             Import Bank CSV
           </Link>
@@ -171,9 +172,8 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* KPI Strip */}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)] p-4">
+        <div className="rounded-[var(--sf-radius)] border border-[var(--sf-border)] border-l-4 border-l-[var(--sf-blue)] bg-[var(--sf-surface)] p-4">
           <p className="text-xs font-medium text-[var(--sf-ink-secondary)]">
             Total Contract Value
           </p>
@@ -185,7 +185,7 @@ export default function DashboardPage() {
           </p>
         </div>
 
-        <div className="rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)] p-4">
+        <div className="rounded-[var(--sf-radius)] border border-[var(--sf-border)] border-l-4 border-l-[var(--sf-success-mark)] bg-[var(--sf-surface)] p-4">
           <p className="text-xs font-medium text-[var(--sf-ink-secondary)]">
             Collected Cash
           </p>
@@ -197,7 +197,7 @@ export default function DashboardPage() {
           </p>
         </div>
 
-        <div className="rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)] p-4">
+        <div className="rounded-[var(--sf-radius)] border border-[var(--sf-border)] border-l-4 border-l-[var(--sf-navy)] bg-[var(--sf-surface)] p-4">
           <p className="text-xs font-medium text-[var(--sf-ink-secondary)]">
             Outstanding Receivables
           </p>
@@ -209,7 +209,7 @@ export default function DashboardPage() {
           </p>
         </div>
 
-        <div className="rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)] p-4">
+        <div className="rounded-[var(--sf-radius)] border border-[var(--sf-border)] border-l-4 border-l-[var(--sf-danger-mark)] bg-[var(--sf-surface)] p-4">
           <p className="text-xs font-medium text-[var(--sf-ink-secondary)]">
             Overdue Balance
           </p>
@@ -228,11 +228,10 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {/* Cash Flow Breakdown Bar */}
       <section className="rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)] p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-[var(--sf-ink)]">
-            Cash Flow Breakdown
+            Active invoice cash flow breakdown
           </h2>
           <span className="tabular-nums text-xs text-[var(--sf-ink-secondary)]">
             Collected {collectedPct}% of active invoice volume
@@ -245,27 +244,27 @@ export default function DashboardPage() {
           </p>
         ) : (
           <>
-            <div className="mt-3 flex h-3 w-full overflow-hidden rounded-full bg-[var(--sf-surface-subtle)]">
+            <div className="mt-3 flex h-3 w-full overflow-hidden rounded bg-[var(--sf-surface-subtle)]">
               {[
                 {
                   key: "PAID",
                   amt: data.kpis.collectedAmount,
-                  cls: "bg-[var(--sf-success)]",
+                  cls: "bg-[var(--sf-success-mark)]",
                 },
                 {
                   key: "PARTIAL",
                   amt: data.statusAmounts?.PARTIAL || 0,
-                  cls: "bg-[var(--sf-warning)]",
+                  cls: "bg-[var(--sf-orange)]",
                 },
                 {
                   key: "SENT",
                   amt: data.statusAmounts?.SENT || 0,
-                  cls: "bg-[var(--sf-accent)]",
+                  cls: "bg-[var(--sf-blue)]",
                 },
                 {
                   key: "OVERDUE",
                   amt: data.statusAmounts?.OVERDUE || 0,
-                  cls: "bg-[var(--sf-danger)]",
+                  cls: "bg-[var(--sf-danger-mark)]",
                 },
               ].map((seg) => {
                 const pct =
@@ -289,39 +288,39 @@ export default function DashboardPage() {
                   label: "Collected (Paid)",
                   amt: data.kpis.collectedAmount,
                   count: data.statusCounts.PAID || 0,
-                  dot: "bg-[var(--sf-success)]",
+                  swatch: "bg-[var(--sf-success-mark)]",
                 },
                 {
                   label: "Partial Remaining",
                   amt: data.statusAmounts?.PARTIAL || 0,
                   count: data.statusCounts.PARTIAL || 0,
-                  dot: "bg-[var(--sf-warning)]",
+                  swatch: "bg-[var(--sf-orange)]",
                 },
                 {
                   label: "Open / Sent",
                   amt: data.statusAmounts?.SENT || 0,
                   count: data.statusCounts.SENT || 0,
-                  dot: "bg-[var(--sf-accent)]",
+                  swatch: "bg-[var(--sf-blue)]",
                 },
                 {
                   label: "Overdue",
                   amt: data.statusAmounts?.OVERDUE || 0,
                   count: data.statusCounts.OVERDUE || 0,
-                  dot: "bg-[var(--sf-danger)]",
+                  swatch: "bg-[var(--sf-danger-mark)]",
                 },
               ].map((item) => (
                 <div
                   key={item.label}
-                  className="rounded border border-[var(--sf-border)] bg-[var(--sf-bg)] px-3 py-2"
+                  className="rounded bg-[var(--sf-bg)] px-3 py-2.5"
                 >
-                  <div className="flex items-center gap-1.5 text-[11px] text-[var(--sf-ink-secondary)]">
-                    <span className={`h-2 w-2 rounded-full ${item.dot}`} />
+                  <div className="flex items-center gap-2 text-xs text-[var(--sf-ink-secondary)]">
+                    <span className={`h-2.5 w-2.5 rounded-sm ${item.swatch}`} aria-hidden="true" />
                     <span>{item.label}</span>
                   </div>
                   <p className="tabular-nums mt-1 font-semibold text-[var(--sf-ink)]">
                     {formatIDR(item.amt)}
                   </p>
-                  <p className="text-[10px] text-[var(--sf-ink-muted)]">
+                  <p className="text-[11px] text-[var(--sf-ink-muted)]">
                     {item.count} invoice(s)
                   </p>
                 </div>
@@ -331,17 +330,16 @@ export default function DashboardPage() {
         )}
       </section>
 
-      {/* Pending Approvals & Recent Invoices */}
       <div className="grid gap-6 lg:grid-cols-12">
         <section className="rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)] p-5 lg:col-span-5">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-[var(--sf-ink)]">
-              Pending Approval Gates
+              Needs your attention
             </h2>
             <button
               type="button"
               onClick={openApprovalsQueue}
-              className="min-h-[36px] cursor-pointer text-xs font-semibold text-[var(--sf-accent)] hover:underline"
+              className="min-h-[44px] text-xs font-semibold text-[var(--sf-accent)] hover:underline"
             >
               Open Queue ({data.kpis.pendingApprovalsCount})
             </button>
@@ -387,7 +385,7 @@ export default function DashboardPage() {
                     <button
                       type="button"
                       onClick={openApprovalsQueue}
-                      className="min-h-[36px] shrink-0 cursor-pointer rounded bg-[var(--sf-accent)] px-2.5 text-xs font-semibold text-white"
+                      className="min-h-[44px] shrink-0 rounded bg-[var(--sf-accent)] px-3 text-xs font-semibold text-white"
                     >
                       Review
                     </button>

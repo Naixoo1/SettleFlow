@@ -1,15 +1,18 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { APP_NAME } from "@/lib/brand";
+
+export const metadata: Metadata = { title: "Privacy Policy | SettleFlow" };
 
 export default function PrivacyPage() {
   return (
     <main className="min-h-screen bg-[var(--sf-bg)] px-4 py-12 sm:px-8">
       <article className="mx-auto max-w-2xl space-y-5 rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)] p-6 text-sm leading-relaxed text-[var(--sf-ink-secondary)] sm:p-10">
         <div>
-          <p className="font-mono-code text-xs font-semibold uppercase text-[var(--sf-accent)]">
+          <p className="text-xs font-semibold text-[var(--sf-accent)]">
             {APP_NAME}
           </p>
-          <h1 className="mt-1 text-2xl font-semibold text-[var(--sf-ink)]">
+          <h1 className="font-display mt-1 text-2xl font-semibold text-[var(--sf-navy)]">
             Privacy Policy
           </h1>
           <p className="mt-1 text-xs text-[var(--sf-ink-muted)]">

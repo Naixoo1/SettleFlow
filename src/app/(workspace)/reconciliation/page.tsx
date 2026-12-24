@@ -192,7 +192,7 @@ export default function ReconciliationPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--sf-ink)]">
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-[var(--sf-navy)] sm:text-3xl">
             Payment Reconciliation
           </h1>
           <p className="mt-1 text-sm text-[var(--sf-ink-secondary)]">
@@ -215,14 +215,13 @@ export default function ReconciliationPage() {
                 "Reconcile unmatched bank transactions against open invoices."
               )
             }
-            className="min-h-[44px] cursor-pointer rounded-[var(--sf-radius)] bg-[var(--sf-accent)] px-4 text-xs font-semibold text-white hover:bg-[var(--sf-accent-hover)]"
+            className="min-h-[44px] rounded-[var(--sf-radius)] bg-[var(--sf-cta)] px-4 text-xs font-semibold text-[var(--sf-cta-ink)] transition-colors hover:bg-[var(--sf-cta-hover)]"
           >
             Run Agent Reconciliation
           </button>
         </div>
       </div>
 
-      {/* Upload Form */}
       <section className="rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)] p-5">
         <h2 className="text-sm font-semibold text-[var(--sf-ink)]">
           Import Bank Mutation CSV
@@ -290,7 +289,6 @@ export default function ReconciliationPage() {
         </form>
       </section>
 
-      {/* Filter Tabs & Search */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1.5">
           {FILTER_TABS.map((tab) => (
@@ -298,10 +296,10 @@ export default function ReconciliationPage() {
               key={tab}
               type="button"
               onClick={() => setStatusFilter(tab)}
-              className={`min-h-[40px] cursor-pointer rounded-[var(--sf-radius)] px-3 text-xs font-semibold ${
+              className={`min-h-[44px] rounded-[var(--sf-radius)] px-3 text-xs font-semibold transition-colors ${
                 statusFilter === tab
-                  ? "bg-[var(--sf-accent)] text-white"
-                  : "border border-[var(--sf-border)] bg-[var(--sf-surface)] text-[var(--sf-ink-secondary)] hover:text-[var(--sf-ink)]"
+                  ? "bg-[var(--sf-navy)] text-white"
+                  : "border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] text-[var(--sf-ink-secondary)] hover:text-[var(--sf-ink)]"
               }`}
             >
               {tab}
@@ -314,13 +312,17 @@ export default function ReconciliationPage() {
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search sender, ref, description, or invoice..."
           aria-label="Search bank transactions"
-          className="min-h-[40px] w-full rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-3 text-xs text-[var(--sf-ink)] sm:w-72"
+          className="min-h-[44px] w-full rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-3 text-xs text-[var(--sf-ink)] sm:w-72"
         />
       </div>
 
-      {/* Transactions Table */}
       {loading ? (
-        <div className="h-44 animate-pulse rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)]" />
+        <div
+          role="status"
+          className="h-44 animate-pulse rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)]"
+        >
+          <span className="sr-only">Loading bank transactions...</span>
+        </div>
       ) : error ? (
         <div
           role="alert"
@@ -419,7 +421,7 @@ export default function ReconciliationPage() {
                         type="button"
                         disabled={updatingId === tx.id}
                         onClick={() => handleRowAction(tx.id, "RESTORE")}
-                        className="min-h-[36px] cursor-pointer rounded border border-[var(--sf-border-strong)] px-2.5 text-[11px] font-medium text-[var(--sf-ink)] hover:bg-[var(--sf-surface-subtle)]"
+                        className="min-h-[44px] rounded border border-[var(--sf-border-strong)] px-3 text-xs font-medium text-[var(--sf-ink)] hover:bg-[var(--sf-surface-subtle)]"
                       >
                         Restore
                       </button>
@@ -428,7 +430,7 @@ export default function ReconciliationPage() {
                         type="button"
                         disabled={updatingId === tx.id}
                         onClick={() => handleRowAction(tx.id, "IGNORE")}
-                        className="min-h-[36px] cursor-pointer rounded border border-[var(--sf-border)] px-2.5 text-[11px] font-medium text-[var(--sf-ink-secondary)] hover:text-[var(--sf-danger)]"
+                        className="min-h-[44px] rounded border border-[var(--sf-border-strong)] px-3 text-xs font-medium text-[var(--sf-ink-secondary)] hover:text-[var(--sf-danger)]"
                       >
                         Ignore
                       </button>

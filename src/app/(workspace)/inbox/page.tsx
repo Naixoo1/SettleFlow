@@ -83,8 +83,8 @@ export default function InboxPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--sf-ink)]">
-            Client Inbox (Dispatched Notices)
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-[var(--sf-navy)] sm:text-3xl">
+            Client Inbox
           </h1>
           <p className="mt-1 text-sm text-[var(--sf-ink-secondary)]">
             Verified log of issued invoices and approved tiered follow-up
@@ -98,7 +98,7 @@ export default function InboxPage() {
               "Scan open and overdue invoices and draft tiered follow-up reminders."
             )
           }
-          className="min-h-[44px] cursor-pointer rounded-[var(--sf-radius)] bg-[var(--sf-accent)] px-4 text-sm font-semibold text-white hover:bg-[var(--sf-accent-hover)]"
+          className="min-h-[44px] rounded-[var(--sf-radius)] bg-[var(--sf-cta)] px-4 text-sm font-semibold text-[var(--sf-cta-ink)] transition-colors hover:bg-[var(--sf-cta-hover)]"
         >
           Scan Overdue Follow-Ups
         </button>
@@ -110,10 +110,10 @@ export default function InboxPage() {
             key={t}
             type="button"
             onClick={() => setTierFilter(t)}
-            className={`min-h-[40px] cursor-pointer rounded-[var(--sf-radius)] px-3 text-xs font-semibold ${
+            className={`min-h-[44px] rounded-[var(--sf-radius)] px-3 text-xs font-semibold transition-colors ${
               tierFilter === t
-                ? "bg-[var(--sf-accent)] text-white"
-                : "border border-[var(--sf-border)] bg-[var(--sf-surface)] text-[var(--sf-ink-secondary)] hover:text-[var(--sf-ink)]"
+                ? "bg-[var(--sf-navy)] text-white"
+                : "border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] text-[var(--sf-ink-secondary)] hover:text-[var(--sf-ink)]"
             }`}
           >
             {t.replace(/_/g, " ")}
@@ -122,7 +122,12 @@ export default function InboxPage() {
       </div>
 
       {loading ? (
-        <div className="h-44 animate-pulse rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)]" />
+        <div
+          role="status"
+          className="h-44 animate-pulse rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)]"
+        >
+          <span className="sr-only">Loading client inbox messages...</span>
+        </div>
       ) : error ? (
         <div
           role="alert"
@@ -158,7 +163,7 @@ export default function InboxPage() {
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <span
-                      className={`rounded px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                      className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
                         msg.tier === "T_PLUS_7"
                           ? "bg-[var(--sf-danger-soft)] text-[var(--sf-danger)]"
                           : msg.tier === "T_PLUS_3"

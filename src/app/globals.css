@@ -1,25 +1,51 @@
+/* Hallmark · shape: app screen · theme: SettleFlow Editorial (by request) · v2.0.0 */
+/* Floor: tokens, AA contrast, overflow-x clip, focus-visible, reduced-motion, untracked sentence-case labels. */
 @import "tailwindcss";
 
 :root {
-  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --sf-bg: #f8fafc;
+  --font-display: "Fraunces", "Playfair Display", Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+  --font-sans: "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", SFMono-Regular, Menlo, monospace;
+
+  --sf-navy: #0b1f3a;
+  --sf-scrim: rgb(11 31 58 / 0.5);
+
+  --sf-orange: #f2741f;
+  --sf-orange-hover: #ff8533;
+  --sf-orange-soft: #fff0e6;
+  --sf-orange-ink: #b44406;
+
+  --sf-blue: #1d56a5;
+  --sf-blue-hover: #164486;
+  --sf-blue-soft: #ebf2fc;
+
+  --sf-bg: #faf7f2;
   --sf-surface: #ffffff;
-  --sf-surface-subtle: #f1f5f9;
-  --sf-border: #e2e8f0;
-  --sf-border-strong: #cbd5e1;
-  --sf-ink: #0f172a;
-  --sf-ink-secondary: #475569;
-  --sf-ink-muted: #64748b;
-  --sf-accent: #3730a3;
-  --sf-accent-hover: #312e81;
-  --sf-accent-soft: #eef2ff;
-  --sf-success: #047857;
-  --sf-success-soft: #ecfdf5;
-  --sf-warning: #b45309;
-  --sf-warning-soft: #fffbeb;
-  --sf-danger: #be123c;
-  --sf-danger-soft: #fff1f2;
+  --sf-surface-subtle: #f2ece3;
+  --sf-border: #e6e0d6;
+  --sf-border-strong: #8a8275;
+
+  --sf-ink: #0b1f3a;
+  --sf-ink-secondary: #3c4858;
+  --sf-ink-muted: #5c5549;
+
+  /* Semantic aliases: blue for links/tabs/secondary, orange reserved for primary CTA */
+  --sf-accent: #1d56a5;
+  --sf-accent-hover: #164486;
+  --sf-accent-soft: #ebf2fc;
+  --sf-cta: #f2741f;
+  --sf-cta-hover: #ff8533;
+  --sf-cta-ink: #0b1f3a;
+
+  --sf-success: #156942;
+  --sf-success-mark: #1e8e5a;
+  --sf-success-soft: #eaf6f0;
+  --sf-warning: #b44406;
+  --sf-warning-soft: #fff0e6;
+  --sf-danger: #b42d2d;
+  --sf-danger-mark: #d64545;
+  --sf-danger-soft: #fdeeee;
+
   --sf-radius: 10px;
 }
 
@@ -28,26 +54,68 @@
   body {
     background-color: var(--sf-bg);
     color: var(--sf-ink);
-    font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+    font-family: var(--font-sans);
+    overflow-x: clip;
     -webkit-font-smoothing: antialiased;
+  }
+
+  button:not(:disabled),
+  a[href],
+  summary,
+  select:not(:disabled),
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  input[type="file"]:not(:disabled),
+  label[for] {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  input:disabled,
+  textarea:disabled {
+    cursor: not-allowed;
+  }
+
+  button:not(:disabled):active,
+  a[href]:active {
+    transform: translateY(1px);
   }
 
   button,
   a,
   input,
   select,
-  textarea {
+  textarea,
+  summary {
     &:focus-visible {
-      outline: 2px solid var(--sf-accent);
+      outline: 2px solid var(--sf-blue);
       outline-offset: 2px;
     }
   }
 }
 
+.font-display {
+  font-family: var(--font-display);
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
 .font-mono-code {
-  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

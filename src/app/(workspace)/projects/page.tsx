@@ -215,7 +215,7 @@ export default function ProjectsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--sf-ink)]">
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-[var(--sf-navy)] sm:text-3xl">
             Document Intake &amp; Projects
           </h1>
           <p className="mt-1 text-sm text-[var(--sf-ink-secondary)]">
@@ -235,7 +235,6 @@ export default function ProjectsPage() {
         </button>
       </div>
 
-      {/* Intake Card */}
       <section className="rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)] p-5">
         <h2 className="text-sm font-semibold text-[var(--sf-ink)]">
           Extract &amp; Validate New Project Document
@@ -334,7 +333,7 @@ export default function ProjectsPage() {
             <button
               type="submit"
               disabled={submittingIntake}
-              className="inline-flex min-h-[44px] cursor-pointer items-center rounded-[var(--sf-radius)] bg-[var(--sf-accent)] px-5 text-sm font-semibold text-white hover:bg-[var(--sf-accent-hover)] disabled:opacity-60"
+              className="inline-flex min-h-[44px] items-center rounded-[var(--sf-radius)] bg-[var(--sf-cta)] px-5 text-sm font-semibold text-[var(--sf-cta-ink)] transition-colors hover:bg-[var(--sf-cta-hover)] disabled:opacity-60"
             >
               {submittingIntake ? "Extracting & Validating..." : "Extract & Validate"}
             </button>
@@ -342,14 +341,18 @@ export default function ProjectsPage() {
         </form>
       </section>
 
-      {/* Projects List */}
       <section className="space-y-4">
         <h2 className="text-sm font-semibold text-[var(--sf-ink)]">
           Validated Projects ({projectsList.length})
         </h2>
 
         {loading ? (
-          <div className="h-36 animate-pulse rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)]" />
+          <div
+            role="status"
+            className="h-36 animate-pulse rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)]"
+          >
+            <span className="sr-only">Loading validated projects...</span>
+          </div>
         ) : error ? (
           <div
             role="alert"
@@ -407,7 +410,7 @@ export default function ProjectsPage() {
 
               <div className="mt-4 grid gap-6 lg:grid-cols-2">
                 <div>
-                  <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--sf-ink-secondary)]">
+                  <h4 className="mb-2 text-xs font-semibold text-[var(--sf-ink-secondary)]">
                     Line Items (RAB)
                   </h4>
                   <ul className="divide-y divide-[var(--sf-border)] text-xs">
@@ -428,7 +431,7 @@ export default function ProjectsPage() {
                 </div>
 
                 <div>
-                  <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--sf-ink-secondary)]">
+                  <h4 className="mb-2 text-xs font-semibold text-[var(--sf-ink-secondary)]">
                     Milestones (Termin)
                   </h4>
                   <ul className="space-y-2 text-xs">
@@ -457,7 +460,7 @@ export default function ProjectsPage() {
                                 `Prepare invoice draft for pending milestone ${ms.name} on project ${proj.title}.`
                               )
                             }
-                            className="min-h-[36px] cursor-pointer rounded bg-[var(--sf-accent)] px-3 text-xs font-semibold text-white hover:bg-[var(--sf-accent-hover)]"
+                            className="min-h-[44px] rounded bg-[var(--sf-accent)] px-3 text-xs font-semibold text-white hover:bg-[var(--sf-accent-hover)]"
                           >
                             Prepare Invoice
                           </button>
@@ -489,7 +492,7 @@ export default function ProjectsPage() {
                 type="button"
                 aria-label="Close manual project modal"
                 onClick={() => setManualOpen(false)}
-                className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-[var(--sf-radius)] text-[var(--sf-ink-secondary)] hover:bg-[var(--sf-surface-subtle)]"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--sf-radius)] text-[var(--sf-ink-secondary)] hover:bg-[var(--sf-surface-subtle)]"
               >
                 <CloseIcon />
               </button>

@@ -240,14 +240,19 @@ export default function SettingsPage() {
 
   if (loading) {
     return (
-      <div className="h-64 animate-pulse rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)]" />
+      <div
+        role="status"
+        className="h-64 animate-pulse rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)]"
+      >
+        <span className="sr-only">Loading settings and client directory...</span>
+      </div>
     );
   }
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-[var(--sf-ink)]">
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-[var(--sf-navy)] sm:text-3xl">
           Clients &amp; Business Settings
         </h1>
         <p className="mt-1 text-sm text-[var(--sf-ink-secondary)]">
@@ -428,7 +433,7 @@ export default function SettingsPage() {
             <button
               type="submit"
               disabled={savingProfile}
-              className="min-h-[44px] cursor-pointer rounded-[var(--sf-radius)] bg-[var(--sf-accent)] px-5 text-xs font-semibold text-white hover:bg-[var(--sf-accent-hover)] disabled:opacity-60"
+              className="min-h-[44px] rounded-[var(--sf-radius)] bg-[var(--sf-cta)] px-5 text-xs font-semibold text-[var(--sf-cta-ink)] transition-colors hover:bg-[var(--sf-cta-hover)] disabled:opacity-60"
             >
               {savingProfile ? "Saving..." : "Save Business Profile"}
             </button>
@@ -482,37 +487,52 @@ export default function SettingsPage() {
               Add Client Manually
             </h2>
             <form onSubmit={(e) => handleAddClient(e, false)} className="mt-3 space-y-2.5 text-xs">
-              <input
-                type="text"
-                required
-                placeholder="Company / Entity Name"
-                value={clientForm.companyName}
-                onChange={(e) =>
-                  setClientForm({ ...clientForm, companyName: e.target.value })
-                }
-                className="w-full rounded border border-[var(--sf-border-strong)] px-3 py-2"
-              />
-              <div className="grid grid-cols-2 gap-2">
+              <label className="block">
+                <span className="font-medium text-[var(--sf-ink-secondary)]">
+                  Company / Entity Name
+                </span>
                 <input
                   type="text"
                   required
-                  placeholder="PIC Name"
-                  value={clientForm.picName}
+                  placeholder="Client company name"
+                  value={clientForm.companyName}
                   onChange={(e) =>
-                    setClientForm({ ...clientForm, picName: e.target.value })
+                    setClientForm({ ...clientForm, companyName: e.target.value })
                   }
-                  className="w-full rounded border border-[var(--sf-border-strong)] px-3 py-2"
+                  className="mt-1 w-full rounded border border-[var(--sf-border-strong)] px-3 py-2"
                 />
-                <input
-                  type="email"
-                  required
-                  placeholder="Billing Email"
-                  value={clientForm.billingEmail}
-                  onChange={(e) =>
-                    setClientForm({ ...clientForm, billingEmail: e.target.value })
-                  }
-                  className="w-full rounded border border-[var(--sf-border-strong)] px-3 py-2"
-                />
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="font-medium text-[var(--sf-ink-secondary)]">
+                    PIC Name
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Contact person"
+                    value={clientForm.picName}
+                    onChange={(e) =>
+                      setClientForm({ ...clientForm, picName: e.target.value })
+                    }
+                    className="mt-1 w-full rounded border border-[var(--sf-border-strong)] px-3 py-2"
+                  />
+                </label>
+                <label className="block">
+                  <span className="font-medium text-[var(--sf-ink-secondary)]">
+                    Billing Email
+                  </span>
+                  <input
+                    type="email"
+                    required
+                    placeholder="billing@client-domain.com"
+                    value={clientForm.billingEmail}
+                    onChange={(e) =>
+                      setClientForm({ ...clientForm, billingEmail: e.target.value })
+                    }
+                    className="mt-1 w-full rounded border border-[var(--sf-border-strong)] px-3 py-2"
+                  />
+                </label>
               </div>
               {clientMsg && (
                 <p
@@ -550,7 +570,7 @@ export default function SettingsPage() {
             onChange={(e) => setClientSearch(e.target.value)}
             placeholder="Filter clients..."
             aria-label="Filter clients"
-            className="min-h-[38px] w-full rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] px-3 text-xs sm:w-60"
+            className="min-h-[44px] w-full rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] px-3 text-xs sm:w-60"
           />
         </div>
 
@@ -604,7 +624,7 @@ export default function SettingsPage() {
                           setEditError(null);
                           setEditingClient({ ...c });
                         }}
-                        className="mr-2 min-h-[36px] cursor-pointer rounded border border-[var(--sf-border-strong)] px-2.5 text-[11px] font-medium text-[var(--sf-ink)] hover:bg-[var(--sf-surface-subtle)]"
+                        className="mr-2 min-h-[44px] rounded border border-[var(--sf-border-strong)] px-3 text-xs font-medium text-[var(--sf-ink)] hover:bg-[var(--sf-surface-subtle)]"
                       >
                         Edit
                       </button>
@@ -620,7 +640,7 @@ export default function SettingsPage() {
                           setDirError(null);
                           setDeleteTarget(c);
                         }}
-                        className="min-h-[36px] cursor-pointer rounded border border-rose-200 px-2.5 text-[11px] font-medium text-[var(--sf-danger)] hover:bg-[var(--sf-danger-soft)] disabled:cursor-not-allowed disabled:opacity-40"
+                        className="min-h-[44px] rounded border border-rose-300 px-3 text-xs font-medium text-[var(--sf-danger)] hover:bg-[var(--sf-danger-soft)] disabled:opacity-40"
                       >
                         Delete
                       </button>

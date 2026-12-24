@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { APP_NAME, APP_TAGLINE } from "@/lib/brand";
+import { APP_NAME } from "@/lib/brand";
 import { CheckCircleIcon } from "@/components/Icons";
 
 interface RuntimeStatus {
@@ -55,66 +55,70 @@ export default function EntryPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[var(--sf-bg)] px-4 py-12 sm:px-8">
+    <main className="min-h-screen bg-[var(--sf-bg)] px-4 py-10 sm:px-8">
       <div className="mx-auto max-w-4xl">
-        <header className="mb-10 flex flex-wrap items-center justify-between gap-4 border-b border-[var(--sf-border)] pb-6">
-          <div>
-            <p className="text-xl font-semibold tracking-tight text-[var(--sf-ink)]">
-              {APP_NAME}
-            </p>
-            <p className="text-sm text-[var(--sf-ink-secondary)]">
-              Tech League 2026 | Software Development
-            </p>
+        <header className="mb-10 flex flex-wrap items-center justify-between gap-4 border-b border-[var(--sf-border)] pb-5">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex h-9 w-9 items-center justify-center rounded-md bg-[var(--sf-navy)] text-xs font-bold text-[var(--sf-bg)] border-b-2 border-[var(--sf-orange)]">
+              SF
+            </span>
+            <div>
+              <p className="font-display text-xl font-semibold tracking-tight text-[var(--sf-navy)]">
+                {APP_NAME}
+              </p>
+              <p className="text-xs text-[var(--sf-ink-muted)]">
+                Tech League 2026 | Software Development
+              </p>
+            </div>
           </div>
           <Link
             href="/dashboard"
-            className="inline-flex min-h-[44px] items-center rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-4 text-sm font-medium text-[var(--sf-ink)] hover:bg-[var(--sf-surface-subtle)]"
+            className="inline-flex min-h-[44px] items-center rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-4 text-sm font-medium text-[var(--sf-ink)] transition-colors hover:bg-[var(--sf-surface-subtle)]"
           >
-            Direct Dashboard Access
+            Open Dashboard
           </Link>
         </header>
 
         <section className="rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)] p-6 sm:p-10">
-          <h1 className="max-w-2xl text-3xl font-semibold tracking-tight text-[var(--sf-ink)] sm:text-4xl">
-            Quote-to-cash administration and billing copilot for service SMEs
+          <h1 className="font-display max-w-2xl text-3xl font-semibold leading-tight tracking-tight text-[var(--sf-navy)] sm:text-4xl">
+            Quote-to-cash billing copilot for service SMEs
           </h1>
           <p className="mt-4 max-w-2xl text-base leading-relaxed text-[var(--sf-ink-secondary)]">
-            {APP_TAGLINE}. Extract client contracts and RAB budgets, catch arithmetic
-            or installment anomalies before saving, issue PDF invoices with payment
-            links, reconcile bank mutations, and approve tiered follow-ups under
-            human supervision.
+            Extract contracts and RAB budgets, catch math or installment errors
+            before saving, issue PDF invoices with payment links, reconcile bank
+            mutations, and approve follow-ups under human control.
           </p>
 
           {error && (
             <div
               role="alert"
-              className="mt-6 rounded-[var(--sf-radius)] border border-rose-200 bg-[var(--sf-danger-soft)] px-4 py-3 text-sm text-[var(--sf-danger)]"
+              className="mt-6 rounded-[var(--sf-radius)] border border-rose-300 bg-[var(--sf-danger-soft)] px-4 py-3 text-sm text-[var(--sf-danger)]"
             >
               {error}
             </div>
           )}
 
-          <div className="mt-8 flex flex-wrap items-center gap-4">
+          <div className="mt-8 flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={handleEnterWorkspace}
               disabled={entering}
-              className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-[var(--sf-radius)] bg-[var(--sf-accent)] px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[var(--sf-accent-hover)] disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-[var(--sf-radius)] bg-[var(--sf-cta)] px-6 py-2.5 text-sm font-semibold text-[var(--sf-cta-ink)] transition-colors hover:bg-[var(--sf-cta-hover)] disabled:opacity-60"
             >
               {entering ? "Opening Workspace..." : "1-Click Enter Workspace"}
             </button>
             <Link
               href="/settings"
-              className="inline-flex min-h-[44px] items-center rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-5 py-2.5 text-sm font-medium text-[var(--sf-ink)] hover:bg-[var(--sf-surface-subtle)]"
+              className="inline-flex min-h-[44px] items-center rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-5 py-2.5 text-sm font-medium text-[var(--sf-ink)] transition-colors hover:bg-[var(--sf-surface-subtle)]"
             >
               Configure Business Profile
             </Link>
           </div>
 
-          <div className="mt-10 grid gap-6 border-t border-[var(--sf-border)] pt-8 sm:grid-cols-2">
+          <div className="mt-10 grid gap-8 border-t border-[var(--sf-border)] pt-8 sm:grid-cols-2">
             <div className="space-y-3">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--sf-ink-secondary)]">
-                Implemented Workflow
+              <h2 className="text-sm font-semibold text-[var(--sf-navy)]">
+                Implemented workflow
               </h2>
               <ul className="space-y-2.5 text-sm text-[var(--sf-ink)]">
                 <li className="flex items-start gap-2.5">
@@ -145,10 +149,10 @@ export default function EntryPage() {
             </div>
 
             <div className="space-y-3">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--sf-ink-secondary)]">
-                Active Runtime Configuration
+              <h2 className="text-sm font-semibold text-[var(--sf-navy)]">
+                Active runtime configuration
               </h2>
-              <dl className="divide-y divide-[var(--sf-border)] rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-bg)] text-sm">
+              <dl className="divide-y divide-[var(--sf-border)] rounded-[var(--sf-radius)] bg-[var(--sf-surface-subtle)] text-sm">
                 <div className="flex items-center justify-between px-4 py-2.5">
                   <dt className="text-[var(--sf-ink-secondary)]">Database</dt>
                   <dd className="font-mono-code text-xs font-medium text-[var(--sf-ink)]">
