@@ -17,6 +17,11 @@ interface InvoiceRow {
   paymentLinkUrl: string;
   paymentProvider: string;
   followupTier: string | null;
+  clientAccessToken?: string;
+  clientConfirmationStatus?: string;
+  clientConfirmedAt?: string | null;
+  clientNote?: string;
+  clientPortalPath?: string | null;
   client: {
     companyName: string;
     billingEmail: string;
@@ -30,7 +35,56 @@ interface InvoiceRow {
   } | null;
 }
 
+interface ClientOption {
+  id: string;
+  companyName: string;
+  picName: string;
+  billingEmail: string;
+}
+
+interface ProfileTaxConfig {
+  taxEnabled: boolean;
+  taxRatePercent: number;
+}
+
+interface ManualItemDraft {
+  id: string;
+  name: string;
+  quantity: string;
+  unit: string;
+  unitPrice: string;
+}
+
 const STATUS_TABS = ["ALL", "OVERDUE", "SENT", "PARTIAL", "PAID", "CANCELLED"];
+
+function defaultDueDateISO(daysAhead = 14): string {
+  const d = new Date();
+  d.setDate(d.getDate() + daysAhead);
+  return d.toISOString().slice(0, 10);
+}
+
+function isExternalPaymentUrl(url: string): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return (
+      (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+      !parsed.pathname.startsWith("/pay/")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function createEmptyItem(index: number): ManualItemDraft {
+  return {
+    id: `item-${Date.now()}-${index}`,
+    name: "",
+    quantity: "1",
+    unit: "unit",
+    unitPrice: "",
+  };
+}
 
 export default function InvoicesPage() {
   const { refreshKey, triggerRefresh, openCopilotWithPrompt } = useWorkspace();
@@ -46,6 +100,27 @@ export default function InvoicesPage() {
   const [cancelling, setCancelling] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [createdBanner, setCreatedBanner] = useState<{
+    invoiceNumber: string;
+    clientPortalPath: string | null;
+  } | null>(null);
+  const [copiedBanner, setCopiedBanner] = useState(false);
+
+  const [manualOpen, setManualOpen] = useState(false);
+  const [manualLoading, setManualLoading] = useState(false);
+  const [manualLoadError, setManualLoadError] = useState<string | null>(null);
+  const [manualSubmitError, setManualSubmitError] = useState<string | null>(null);
+  const [manualSubmitting, setManualSubmitting] = useState(false);
+  const [clientOptions, setClientOptions] = useState<ClientOption[]>([]);
+  const [manualClientId, setManualClientId] = useState("");
+  const [manualTitle, setManualTitle] = useState("");
+  const [manualDueDate, setManualDueDate] = useState(() => defaultDueDateISO(14));
+  const [manualItems, setManualItems] = useState<ManualItemDraft[]>(() => [
+    createEmptyItem(1),
+  ]);
+  const [manualDiscount, setManualDiscount] = useState("0");
+  const [manualTaxRate, setManualTaxRate] = useState("0");
+  const [manualNotes, setManualNotes] = useState("");
 
   const loadInvoices = useCallback(async () => {
     const seq = ++reqSeqRef.current;
@@ -78,20 +153,193 @@ export default function InvoicesPage() {
       if (e.key === "Escape") {
         setPdfPreviewInvoice(null);
         setCancelTarget(null);
+        setManualOpen(false);
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  async function handleCopyLink(inv: InvoiceRow) {
-    if (!inv.paymentLinkUrl) return;
+  async function openManualModal() {
+    setManualOpen(true);
+    setManualLoading(true);
+    setManualLoadError(null);
+    setManualSubmitError(null);
+    setManualTitle("");
+    setManualDueDate(defaultDueDateISO(14));
+    setManualItems([createEmptyItem(1)]);
+    setManualDiscount("0");
+    setManualTaxRate("0");
+    setManualNotes("");
+
     try {
-      await navigator.clipboard.writeText(inv.paymentLinkUrl);
+      const [clientsRes, profileRes] = await Promise.all([
+        fetch("/api/clients", { cache: "no-store" }),
+        fetch("/api/profile", { cache: "no-store" }),
+      ]);
+      if (!clientsRes.ok) throw new Error("Failed to load clients.");
+      const clientsData = (await clientsRes.json()) as {
+        clients?: ClientOption[];
+      };
+      const loadedClients = clientsData.clients || [];
+      setClientOptions(loadedClients);
+      setManualClientId(loadedClients[0]?.id || "");
+
+      if (profileRes.ok) {
+        const profileData = (await profileRes.json()) as {
+          profile?: ProfileTaxConfig | null;
+        };
+        const profile = profileData.profile;
+        setManualTaxRate(
+          profile && profile.taxEnabled ? String(profile.taxRatePercent) : "0"
+        );
+      }
+    } catch (err) {
+      setManualLoadError(
+        err instanceof Error ? err.message : "Failed to load invoice form data."
+      );
+    } finally {
+      setManualLoading(false);
+    }
+  }
+
+  function updateManualItem(
+    id: string,
+    field: keyof Omit<ManualItemDraft, "id">,
+    value: string
+  ) {
+    setManualItems((curr) =>
+      curr.map((row) => (row.id === id ? { ...row, [field]: value } : row))
+    );
+  }
+
+  function addManualItemRow() {
+    setManualItems((curr) => [...curr, createEmptyItem(curr.length + 1)]);
+  }
+
+  function removeManualItemRow(id: string) {
+    setManualItems((curr) =>
+      curr.length <= 1 ? curr : curr.filter((row) => row.id !== id)
+    );
+  }
+
+  const manualSubtotal = manualItems.reduce((sum, row) => {
+    const qty = Math.max(0, Number(row.quantity) || 0);
+    const price = Math.max(0, Number(row.unitPrice) || 0);
+    return sum + Math.round(qty * price);
+  }, 0);
+  const manualDiscountNum = Math.max(0, Math.round(Number(manualDiscount) || 0));
+  const manualTaxRateNum = Math.max(0, Number(manualTaxRate) || 0);
+  const manualTaxableBase = Math.max(0, manualSubtotal - manualDiscountNum);
+  const manualTaxNum = Math.round(manualTaxableBase * (manualTaxRateNum / 100));
+  const manualTotal = manualTaxableBase + manualTaxNum;
+
+  async function handleManualSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setManualSubmitError(null);
+    if (!manualClientId) {
+      setManualSubmitError("Please select a client.");
+      return;
+    }
+    if (!manualTitle.trim()) {
+      setManualSubmitError("Please enter an invoice title.");
+      return;
+    }
+    if (!manualDueDate) {
+      setManualSubmitError("Please choose a due date.");
+      return;
+    }
+    const items = manualItems
+      .map((row) => ({
+        name: row.name.trim(),
+        quantity: Math.max(1, Math.round(Number(row.quantity) || 0)),
+        unit: row.unit.trim() || "unit",
+        unitPrice: Math.max(0, Math.round(Number(row.unitPrice) || 0)),
+      }))
+      .filter((row) => row.name.length > 0 && row.unitPrice > 0);
+    if (items.length === 0) {
+      setManualSubmitError(
+        "Add at least one line item with a name and unit price greater than zero."
+      );
+      return;
+    }
+
+    setManualSubmitting(true);
+    try {
+      const res = await fetch("/api/invoices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          clientId: manualClientId,
+          title: manualTitle.trim(),
+          dueDate: manualDueDate,
+          items,
+          discountAmount: manualDiscountNum,
+          taxRatePercent: manualTaxRateNum,
+          notes: manualNotes.trim(),
+        }),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        invoice?: {
+          invoiceNumber?: string;
+          clientPortalPath?: string | null;
+          clientAccessToken?: string;
+        };
+        invoiceNumber?: string;
+        clientPortalPath?: string | null;
+        clientAccessToken?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to create invoice.");
+      }
+      const createdInvoice = data.invoice;
+      const invoiceNumber =
+        createdInvoice?.invoiceNumber || data.invoiceNumber || "New invoice";
+      const token =
+        createdInvoice?.clientAccessToken || data.clientAccessToken || "";
+      const portalPath =
+        createdInvoice?.clientPortalPath ||
+        data.clientPortalPath ||
+        (token ? `/client/${token}` : null);
+
+      setManualOpen(false);
+      setCopiedBanner(false);
+      setCreatedBanner({
+        invoiceNumber,
+        clientPortalPath: portalPath,
+      });
+      triggerRefresh();
+    } catch (err) {
+      setManualSubmitError(
+        err instanceof Error ? err.message : "Failed to create invoice."
+      );
+    } finally {
+      setManualSubmitting(false);
+    }
+  }
+
+  async function handleCopyClientLink(inv: InvoiceRow) {
+    if (!inv.clientPortalPath) return;
+    try {
+      const fullUrl = `${window.location.origin}${inv.clientPortalPath}`;
+      await navigator.clipboard.writeText(fullUrl);
       setCopiedId(inv.id);
       setTimeout(() => setCopiedId((curr) => (curr === inv.id ? null : curr)), 2000);
     } catch {
-      setActionError("Could not copy payment link to clipboard.");
+      setActionError("Could not copy client portal link to clipboard.");
+    }
+  }
+
+  async function handleCopyBannerLink() {
+    if (!createdBanner?.clientPortalPath) return;
+    try {
+      const fullUrl = `${window.location.origin}${createdBanner.clientPortalPath}`;
+      await navigator.clipboard.writeText(fullUrl);
+      setCopiedBanner(true);
+      setTimeout(() => setCopiedBanner(false), 2000);
+    } catch {
+      setActionError("Could not copy client portal link to clipboard.");
     }
   }
 
@@ -140,17 +388,26 @@ export default function InvoicesPage() {
             reminders
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() =>
-            openCopilotWithPrompt(
-              "Find pending milestones and prepare invoice drafts for approval."
-            )
-          }
-          className="min-h-[44px] rounded-[var(--sf-radius)] bg-[var(--sf-cta)] px-4 text-sm font-semibold text-[var(--sf-cta-ink)] transition-colors hover:bg-[var(--sf-cta-hover)]"
-        >
-          Prepare Pending Invoices
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => void openManualModal()}
+            className="min-h-[44px] rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-4 text-sm font-semibold text-[var(--sf-ink)] transition-colors hover:bg-[var(--sf-surface-subtle)]"
+          >
+            New Invoice (Manual)
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              openCopilotWithPrompt(
+                "Find pending milestones and prepare invoice drafts for approval."
+              )
+            }
+            className="min-h-[44px] rounded-[var(--sf-radius)] bg-[var(--sf-cta)] px-4 text-sm font-semibold text-[var(--sf-cta-ink)] transition-colors hover:bg-[var(--sf-cta-hover)]"
+          >
+            Prepare Pending Invoices
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -181,10 +438,40 @@ export default function InvoicesPage() {
         />
       </div>
 
+      {createdBanner && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--sf-radius)] border border-[var(--sf-success)] bg-[var(--sf-success-soft)] px-4 py-3 text-sm text-[var(--sf-success)]"
+        >
+          <p className="font-medium">
+            Invoice <span className="font-mono-code font-semibold">{createdBanner.invoiceNumber}</span> created.
+          </p>
+          <div className="flex items-center gap-2">
+            {createdBanner.clientPortalPath && (
+              <button
+                type="button"
+                onClick={() => void handleCopyBannerLink()}
+                className="min-h-[44px] rounded-[var(--sf-radius)] bg-[var(--sf-success)] px-3 text-xs font-semibold text-[var(--sf-surface)]"
+              >
+                {copiedBanner ? "Copied" : "Copy Client Link"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setCreatedBanner(null)}
+              aria-label="Dismiss invoice created notice"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--sf-radius)] text-[var(--sf-success)] hover:bg-[var(--sf-surface)]"
+            >
+              <CloseIcon className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {actionError && (
         <div
           role="alert"
-          className="rounded-[var(--sf-radius)] border border-rose-300 bg-[var(--sf-danger-soft)] px-4 py-3 text-xs text-[var(--sf-danger)]"
+          className="rounded-[var(--sf-radius)] border border-[var(--sf-danger-border)] bg-[var(--sf-danger-soft)] px-4 py-3 text-xs text-[var(--sf-danger)]"
         >
           {actionError}
         </div>
@@ -200,7 +487,7 @@ export default function InvoicesPage() {
       ) : error ? (
         <div
           role="alert"
-          className="rounded-[var(--sf-radius)] border border-rose-200 bg-[var(--sf-danger-soft)] p-5 text-sm text-[var(--sf-danger)]"
+          className="rounded-[var(--sf-radius)] border border-[var(--sf-danger-border)] bg-[var(--sf-danger-soft)] p-5 text-sm text-[var(--sf-danger)]"
         >
           <p>{error}</p>
           <button
@@ -234,6 +521,7 @@ export default function InvoicesPage() {
                 <th className="px-4 py-3 text-right font-medium">Balance</th>
                 <th className="px-4 py-3 font-medium">Due Date</th>
                 <th className="px-4 py-3 font-medium">Status</th>
+                <th className="px-4 py-3 font-medium">Client Status</th>
                 <th className="px-4 py-3 font-medium">Actions</th>
               </tr>
             </thead>
@@ -285,6 +573,28 @@ export default function InvoicesPage() {
                     </span>
                   </td>
                   <td className="px-4 py-3">
+                    {inv.clientConfirmationStatus === "ACCEPTED" ? (
+                      <span className="inline-block rounded bg-[var(--sf-success-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--sf-success)]">
+                        Confirmed
+                      </span>
+                    ) : inv.clientConfirmationStatus === "DISPUTED" ? (
+                      <div className="max-w-[180px] space-y-1">
+                        <span className="inline-block rounded bg-[var(--sf-danger-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--sf-danger)]">
+                          Revision Requested
+                        </span>
+                        {inv.clientNote && (
+                          <p className="line-clamp-2 text-[11px] text-[var(--sf-ink-secondary)]">
+                            {inv.clientNote}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="inline-block rounded bg-[var(--sf-surface-subtle)] px-2 py-0.5 text-[10px] font-semibold text-[var(--sf-ink-secondary)]">
+                        Unconfirmed
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
                     <div className="flex flex-wrap gap-1.5">
                       <button
                         type="button"
@@ -293,24 +603,39 @@ export default function InvoicesPage() {
                       >
                         PDF
                       </button>
-                      {inv.paymentLinkUrl &&
-                        inv.effectiveStatus !== "PAID" &&
+                      {inv.clientPortalPath &&
                         inv.effectiveStatus !== "CANCELLED" && (
                           <>
-                            <Link
-                              href={inv.paymentLinkUrl}
+                            <a
+                              href={inv.clientPortalPath}
+                              target="_blank"
+                              rel="noopener noreferrer"
                               className="inline-flex min-h-[44px] items-center rounded border border-[var(--sf-border-strong)] px-3 text-xs font-medium text-[var(--sf-accent)] hover:bg-[var(--sf-accent-soft)]"
                             >
-                              Pay Link
-                            </Link>
+                              Client Portal
+                            </a>
                             <button
                               type="button"
-                              onClick={() => handleCopyLink(inv)}
+                              onClick={() => void handleCopyClientLink(inv)}
                               className="min-h-[44px] rounded border border-[var(--sf-border-strong)] px-3 text-xs font-medium text-[var(--sf-ink-secondary)] hover:text-[var(--sf-ink)]"
                             >
-                              {copiedId === inv.id ? "Copied" : "Copy Link"}
+                              {copiedId === inv.id
+                                ? "Copied"
+                                : "Copy Client Link"}
                             </button>
                           </>
+                        )}
+                      {isExternalPaymentUrl(inv.paymentLinkUrl) &&
+                        inv.effectiveStatus !== "PAID" &&
+                        inv.effectiveStatus !== "CANCELLED" && (
+                          <a
+                            href={inv.paymentLinkUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-[44px] items-center rounded border border-[var(--sf-border-strong)] px-3 text-xs font-medium text-[var(--sf-accent)] hover:bg-[var(--sf-accent-soft)]"
+                          >
+                            Pay Link
+                          </a>
                         )}
                       {inv.effectiveStatus !== "PAID" &&
                         inv.effectiveStatus !== "CANCELLED" && (
@@ -332,7 +657,7 @@ export default function InvoicesPage() {
                           <button
                             type="button"
                             onClick={() => setCancelTarget(inv)}
-                            className="min-h-[44px] rounded border border-rose-300 px-3 text-xs font-medium text-[var(--sf-danger)] hover:bg-[var(--sf-danger-soft)]"
+                            className="min-h-[44px] rounded border border-[var(--sf-danger-border)] px-3 text-xs font-medium text-[var(--sf-danger)] hover:bg-[var(--sf-danger-soft)]"
                           >
                             Cancel
                           </button>
@@ -346,9 +671,371 @@ export default function InvoicesPage() {
         </div>
       )}
 
+      {manualOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--sf-scrim)] p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="manual-invoice-title"
+        >
+          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-[var(--sf-radius)] border border-[var(--sf-border)] bg-[var(--sf-surface)]">
+            <div className="flex items-center justify-between border-b border-[var(--sf-border)] px-5 py-4">
+              <h2
+                id="manual-invoice-title"
+                className="font-display text-lg font-semibold text-[var(--sf-navy)]"
+              >
+                New Invoice (Manual)
+              </h2>
+              <button
+                type="button"
+                onClick={() => setManualOpen(false)}
+                aria-label="Close new invoice modal"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--sf-radius)] text-[var(--sf-ink-secondary)] hover:bg-[var(--sf-surface-subtle)]"
+              >
+                <CloseIcon />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-5 py-5">
+              {manualLoading ? (
+                <div role="status" className="space-y-3 py-6">
+                  <div className="h-10 animate-pulse rounded bg-[var(--sf-surface-subtle)]" />
+                  <div className="h-10 animate-pulse rounded bg-[var(--sf-surface-subtle)]" />
+                  <div className="h-24 animate-pulse rounded bg-[var(--sf-surface-subtle)]" />
+                  <span className="sr-only">Loading clients and tax settings...</span>
+                </div>
+              ) : manualLoadError ? (
+                <div
+                  role="alert"
+                  className="rounded-[var(--sf-radius)] border border-[var(--sf-danger)] bg-[var(--sf-danger-soft)] p-4 text-sm text-[var(--sf-danger)]"
+                >
+                  <p>{manualLoadError}</p>
+                  <button
+                    type="button"
+                    onClick={() => void openManualModal()}
+                    className="mt-3 min-h-[44px] rounded-[var(--sf-radius)] bg-[var(--sf-danger)] px-4 text-xs font-semibold text-[var(--sf-surface)]"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : clientOptions.length === 0 ? (
+                <div className="rounded-[var(--sf-radius)] bg-[var(--sf-surface-subtle)] p-6 text-center">
+                  <p className="text-sm font-medium text-[var(--sf-ink)]">
+                    No clients available yet
+                  </p>
+                  <p className="mt-1 text-xs text-[var(--sf-ink-secondary)]">
+                    Add a client record before creating a manual invoice.
+                  </p>
+                  <Link
+                    href="/settings"
+                    onClick={() => setManualOpen(false)}
+                    className="mt-4 inline-flex min-h-[44px] items-center rounded-[var(--sf-radius)] bg-[var(--sf-accent)] px-4 text-sm font-semibold text-[var(--sf-surface)] hover:bg-[var(--sf-accent-hover)]"
+                  >
+                    Go to Settings
+                  </Link>
+                </div>
+              ) : (
+                <form
+                  id="manual-invoice-form"
+                  onSubmit={handleManualSubmit}
+                  className="space-y-5"
+                >
+                  <div>
+                    <label
+                      htmlFor="manual-client"
+                      className="block text-sm font-medium text-[var(--sf-ink)]"
+                    >
+                      Client
+                    </label>
+                    <select
+                      id="manual-client"
+                      value={manualClientId}
+                      onChange={(e) => setManualClientId(e.target.value)}
+                      className="mt-1.5 min-h-[44px] w-full rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-3 text-sm text-[var(--sf-ink)]"
+                    >
+                      {clientOptions.map((client) => (
+                        <option key={client.id} value={client.id}>
+                          {client.companyName} ({client.billingEmail})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor="manual-title"
+                        className="block text-sm font-medium text-[var(--sf-ink)]"
+                      >
+                        Invoice Title
+                      </label>
+                      <input
+                        id="manual-title"
+                        type="text"
+                        required
+                        value={manualTitle}
+                        onChange={(e) => setManualTitle(e.target.value)}
+                        placeholder="e.g. Website redesign phase 1"
+                        className="mt-1.5 min-h-[44px] w-full rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-3 text-sm text-[var(--sf-ink)]"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="manual-due-date"
+                        className="block text-sm font-medium text-[var(--sf-ink)]"
+                      >
+                        Due Date
+                      </label>
+                      <input
+                        id="manual-due-date"
+                        type="date"
+                        required
+                        value={manualDueDate}
+                        onChange={(e) => setManualDueDate(e.target.value)}
+                        className="mt-1.5 min-h-[44px] w-full rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-3 text-sm text-[var(--sf-ink)]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-3 border-t border-[var(--sf-border)] pt-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-semibold text-[var(--sf-navy)]">
+                        Line items
+                      </p>
+                      <button
+                        type="button"
+                        onClick={addManualItemRow}
+                        className="min-h-[44px] rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] px-3 text-xs font-semibold text-[var(--sf-accent)] hover:bg-[var(--sf-accent-soft)]"
+                      >
+                        Add Row
+                      </button>
+                    </div>
+
+                    {manualItems.map((row, index) => (
+                      <div
+                        key={row.id}
+                        className="grid gap-2 border-b border-[var(--sf-border)] pb-3 sm:grid-cols-12 sm:items-end"
+                      >
+                        <div className="sm:col-span-5">
+                          <label
+                            htmlFor={`item-name-${row.id}`}
+                            className="block text-xs font-medium text-[var(--sf-ink-secondary)]"
+                          >
+                            Item name #{index + 1}
+                          </label>
+                          <input
+                            id={`item-name-${row.id}`}
+                            type="text"
+                            value={row.name}
+                            onChange={(e) =>
+                              updateManualItem(row.id, "name", e.target.value)
+                            }
+                            placeholder="e.g. Design sprint"
+                            className="mt-1 min-h-[44px] w-full rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-3 text-sm text-[var(--sf-ink)]"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label
+                            htmlFor={`item-qty-${row.id}`}
+                            className="block text-xs font-medium text-[var(--sf-ink-secondary)]"
+                          >
+                            Qty
+                          </label>
+                          <input
+                            id={`item-qty-${row.id}`}
+                            type="number"
+                            min={1}
+                            inputMode="numeric"
+                            value={row.quantity}
+                            onChange={(e) =>
+                              updateManualItem(row.id, "quantity", e.target.value)
+                            }
+                            className="tabular-nums mt-1 min-h-[44px] w-full rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-3 text-sm text-[var(--sf-ink)]"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label
+                            htmlFor={`item-unit-${row.id}`}
+                            className="block text-xs font-medium text-[var(--sf-ink-secondary)]"
+                          >
+                            Unit
+                          </label>
+                          <input
+                            id={`item-unit-${row.id}`}
+                            type="text"
+                            value={row.unit}
+                            onChange={(e) =>
+                              updateManualItem(row.id, "unit", e.target.value)
+                            }
+                            placeholder="unit"
+                            className="mt-1 min-h-[44px] w-full rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-3 text-sm text-[var(--sf-ink)]"
+                          />
+                        </div>
+                        <div className="sm:col-span-3 flex gap-2 items-end">
+                          <div className="flex-1 min-w-0">
+                            <label
+                              htmlFor={`item-price-${row.id}`}
+                              className="block text-xs font-medium text-[var(--sf-ink-secondary)]"
+                            >
+                              Unit Price (IDR)
+                            </label>
+                            <input
+                              id={`item-price-${row.id}`}
+                              type="number"
+                              min={0}
+                              inputMode="numeric"
+                              value={row.unitPrice}
+                              onChange={(e) =>
+                                updateManualItem(
+                                  row.id,
+                                  "unitPrice",
+                                  e.target.value
+                                )
+                              }
+                              placeholder="0"
+                              className="tabular-nums mt-1 min-h-[44px] w-full rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-3 text-sm text-[var(--sf-ink)]"
+                            />
+                          </div>
+                          {manualItems.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => removeManualItemRow(row.id)}
+                              aria-label={`Remove line item ${index + 1}`}
+                              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--sf-radius)] border border-[var(--sf-danger)] text-[var(--sf-danger)] hover:bg-[var(--sf-danger-soft)]"
+                            >
+                              <CloseIcon className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor="manual-discount"
+                        className="block text-sm font-medium text-[var(--sf-ink)]"
+                      >
+                        Discount (IDR)
+                      </label>
+                      <input
+                        id="manual-discount"
+                        type="number"
+                        min={0}
+                        inputMode="numeric"
+                        value={manualDiscount}
+                        onChange={(e) => setManualDiscount(e.target.value)}
+                        className="tabular-nums mt-1.5 min-h-[44px] w-full rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-3 text-sm text-[var(--sf-ink)]"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="manual-tax-rate"
+                        className="block text-sm font-medium text-[var(--sf-ink)]"
+                      >
+                        Tax / PPN (%)
+                      </label>
+                      <input
+                        id="manual-tax-rate"
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="0.1"
+                        inputMode="decimal"
+                        value={manualTaxRate}
+                        onChange={(e) => setManualTaxRate(e.target.value)}
+                        className="tabular-nums mt-1.5 min-h-[44px] w-full rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-3 text-sm text-[var(--sf-ink)]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="manual-notes"
+                      className="block text-sm font-medium text-[var(--sf-ink)]"
+                    >
+                      Notes (optional)
+                    </label>
+                    <textarea
+                      id="manual-notes"
+                      rows={2}
+                      value={manualNotes}
+                      onChange={(e) => setManualNotes(e.target.value)}
+                      placeholder="Payment terms or delivery notes"
+                      className="mt-1.5 w-full rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-3 py-2 text-sm text-[var(--sf-ink)]"
+                    />
+                  </div>
+
+                  <dl className="space-y-1.5 rounded-[var(--sf-radius)] bg-[var(--sf-surface-subtle)] p-4 text-sm">
+                    <div className="flex items-center justify-between gap-4">
+                      <dt className="text-[var(--sf-ink-secondary)]">Subtotal</dt>
+                      <dd className="tabular-nums text-[var(--sf-ink)]">
+                        {formatIDR(manualSubtotal)}
+                      </dd>
+                    </div>
+                    {manualDiscountNum > 0 && (
+                      <div className="flex items-center justify-between gap-4">
+                        <dt className="text-[var(--sf-ink-secondary)]">Discount</dt>
+                        <dd className="tabular-nums text-[var(--sf-success)]">
+                          -{formatIDR(manualDiscountNum)}
+                        </dd>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between gap-4">
+                      <dt className="text-[var(--sf-ink-secondary)]">
+                        Tax ({manualTaxRateNum}%)
+                      </dt>
+                      <dd className="tabular-nums text-[var(--sf-ink)]">
+                        {formatIDR(manualTaxNum)}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-4 border-t border-[var(--sf-border)] pt-2 font-semibold">
+                      <dt className="text-[var(--sf-navy)]">Total</dt>
+                      <dd className="tabular-nums text-[var(--sf-navy)]">
+                        {formatIDR(manualTotal)}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  {manualSubmitError && (
+                    <p
+                      role="alert"
+                      className="rounded-[var(--sf-radius)] bg-[var(--sf-danger-soft)] px-4 py-3 text-sm text-[var(--sf-danger)]"
+                    >
+                      {manualSubmitError}
+                    </p>
+                  )}
+                </form>
+              )}
+            </div>
+
+            {!manualLoading && !manualLoadError && clientOptions.length > 0 && (
+              <div className="flex justify-end gap-2 border-t border-[var(--sf-border)] px-5 py-4">
+                <button
+                  type="button"
+                  onClick={() => setManualOpen(false)}
+                  className="min-h-[44px] rounded-[var(--sf-radius)] border border-[var(--sf-border-strong)] px-4 text-sm font-medium text-[var(--sf-ink)]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  form="manual-invoice-form"
+                  disabled={manualSubmitting}
+                  className="min-h-[44px] rounded-[var(--sf-radius)] bg-[var(--sf-cta)] px-5 text-sm font-semibold text-[var(--sf-cta-ink)] transition-colors hover:bg-[var(--sf-cta-hover)] disabled:opacity-60"
+                >
+                  {manualSubmitting ? "Creating..." : "Create Invoice"}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {pdfPreviewInvoice && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--sf-scrim)] p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="pdf-modal-title"
@@ -381,14 +1068,14 @@ export default function InvoicesPage() {
             <iframe
               title={`PDF ${pdfPreviewInvoice.invoiceNumber}`}
               src={`/api/invoices/${pdfPreviewInvoice.id}/pdf`}
-              className="w-full flex-1 bg-slate-100"
+              className="w-full flex-1 bg-[var(--sf-surface-subtle)]"
             />
           </div>
         </div>
       )}
       {cancelTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--sf-scrim)] p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="cancel-invoice-title"

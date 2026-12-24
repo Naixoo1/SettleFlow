@@ -272,7 +272,7 @@ export default function ReconciliationPage() {
           </div>
 
           {uploadNotice && (
-            <p className="rounded border border-amber-200 bg-[var(--sf-warning-soft)] px-3 py-2 text-xs text-[var(--sf-warning)]">
+            <p className="rounded border border-[var(--sf-warning-border)] bg-[var(--sf-warning-soft)] px-3 py-2 text-xs text-[var(--sf-warning)]">
               {uploadNotice}
             </p>
           )}
@@ -335,7 +335,7 @@ export default function ReconciliationPage() {
       ) : error ? (
         <div
           role="alert"
-          className="rounded-[var(--sf-radius)] border border-rose-200 bg-[var(--sf-danger-soft)] p-5 text-sm text-[var(--sf-danger)]"
+          className="rounded-[var(--sf-radius)] border border-[var(--sf-danger-border)] bg-[var(--sf-danger-soft)] p-5 text-sm text-[var(--sf-danger)]"
         >
           <p>{error}</p>
           <button

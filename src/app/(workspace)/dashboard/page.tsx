@@ -114,7 +114,7 @@ export default function DashboardPage() {
     return (
       <div
         role="alert"
-        className="rounded-[var(--sf-radius)] border border-rose-200 bg-[var(--sf-danger-soft)] p-6 text-sm text-[var(--sf-danger)]"
+        className="rounded-[var(--sf-radius)] border border-[var(--sf-danger-border)] bg-[var(--sf-danger-soft)] p-6 text-sm text-[var(--sf-danger)]"
       >
         <p className="font-semibold">Unable to load workspace overview</p>
         <p className="mt-1">{error}</p>
@@ -167,7 +167,7 @@ export default function DashboardPage() {
       </div>
 
       {!data.integrations.profileConfigured && (
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-[var(--sf-radius)] border border-amber-200 bg-[var(--sf-warning-soft)] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-[var(--sf-radius)] border border-[var(--sf-warning-border)] bg-[var(--sf-warning-soft)] p-4">
           <div className="text-sm text-[var(--sf-warning)]">
             <p className="font-semibold">Business profile is not configured yet</p>
             <p className="mt-0.5 text-xs">

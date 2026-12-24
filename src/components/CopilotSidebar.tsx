@@ -423,7 +423,7 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
         {runNotice && (
           <p
             role="status"
-            className="mt-2 rounded-md border border-amber-200 bg-[var(--sf-warning-soft)] px-3 py-2 text-xs text-[var(--sf-warning)]"
+            className="mt-2 rounded-md border border-[var(--sf-warning-border)] bg-[var(--sf-warning-soft)] px-3 py-2 text-xs text-[var(--sf-warning)]"
           >
             {runNotice}
           </p>
@@ -432,7 +432,7 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
         {runError && (
           <div
             role="alert"
-            className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-rose-300 bg-[var(--sf-danger-soft)] px-3 py-2 text-xs text-[var(--sf-danger)]"
+            className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--sf-danger-border)] bg-[var(--sf-danger-soft)] px-3 py-2 text-xs text-[var(--sf-danger)]"
           >
             <span>{runError}</span>
             <button
@@ -537,7 +537,7 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
                     return (
                       <div
                         role="status"
-                        className="mt-2 flex items-start gap-2 rounded-md border border-amber-200 bg-[var(--sf-warning-soft)] px-2.5 py-2 text-[11px] text-[var(--sf-warning)]"
+                        className="mt-2 flex items-start gap-2 rounded-md border border-[var(--sf-warning-border)] bg-[var(--sf-warning-soft)] px-2.5 py-2 text-[11px] text-[var(--sf-warning)]"
                       >
                         <AlertIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         <span>
@@ -583,9 +583,9 @@ export function CopilotSidebar({ onCloseMobile }: CopilotSidebarProps) {
                       key={step.id}
                       className={`rounded-[var(--sf-radius)] border p-3 text-xs ${
                         step.status === "WARNING"
-                          ? "border-amber-200 bg-[var(--sf-warning-soft)]/30"
+                          ? "border-[var(--sf-warning-border)] bg-[var(--sf-warning-soft)]/30"
                           : step.status === "FAILED" || step.status === "ERROR"
-                            ? "border-rose-300 bg-[var(--sf-danger-soft)]/40"
+                            ? "border-[var(--sf-danger-border)] bg-[var(--sf-danger-soft)]/40"
                             : "border-[var(--sf-border)] bg-[var(--sf-surface)]"
                       }`}
                     >
@@ -973,7 +973,7 @@ function ApprovalGateCard({
           )}
 
           {projectDraft.duplicateMatch && (
-            <fieldset className="rounded border border-amber-200 bg-[var(--sf-warning-soft)] p-2.5 text-[11px] text-[var(--sf-warning)]">
+            <fieldset className="rounded border border-[var(--sf-warning-border)] bg-[var(--sf-warning-soft)] p-2.5 text-[11px] text-[var(--sf-warning)]">
               <legend className="font-semibold">
                 Duplicate client match: {projectDraft.duplicateMatch.companyName}
               </legend>

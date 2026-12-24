@@ -362,7 +362,7 @@ export default function ProjectsPage() {
         ) : error ? (
           <div
             role="alert"
-            className="rounded-[var(--sf-radius)] border border-rose-200 bg-[var(--sf-danger-soft)] p-5 text-sm text-[var(--sf-danger)]"
+            className="rounded-[var(--sf-radius)] border border-[var(--sf-danger-border)] bg-[var(--sf-danger-soft)] p-5 text-sm text-[var(--sf-danger)]"
           >
             <p>{error}</p>
             <button
@@ -483,7 +483,7 @@ export default function ProjectsPage() {
 
       {manualOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--sf-scrim)] p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="manual-project-title"

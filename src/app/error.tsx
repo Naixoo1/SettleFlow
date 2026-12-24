@@ -15,7 +15,7 @@ export default function AppError({
     <main className="flex min-h-screen items-center justify-center bg-[var(--sf-bg)] px-4 py-12">
       <div
         role="alert"
-        className="w-full max-w-md rounded-[var(--sf-radius)] border border-rose-200 bg-[var(--sf-surface)] p-8 text-center"
+        className="w-full max-w-md rounded-[var(--sf-radius)] border border-[var(--sf-danger-border)] bg-[var(--sf-surface)] p-8 text-center"
       >
         <p className="font-mono-code text-xs font-semibold text-[var(--sf-danger)]">
           500 | {APP_NAME}

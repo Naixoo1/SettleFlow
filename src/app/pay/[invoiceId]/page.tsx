@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { APP_NAME, formatDate, formatIDR } from "@/lib/brand";
 
@@ -111,12 +110,6 @@ export default function PaymentCheckoutPage() {
           <span className="text-base font-semibold text-[var(--sf-ink)]">
             {APP_NAME} Checkout Simulator
           </span>
-          <Link
-            href="/invoices"
-            className="text-xs font-medium text-[var(--sf-accent)] hover:underline"
-          >
-            Back to Invoices
-          </Link>
         </div>
 
         {loading ? (
@@ -127,7 +120,7 @@ export default function PaymentCheckoutPage() {
             <span className="sr-only">Loading invoice checkout details...</span>
           </div>
         ) : error && !invoice ? (
-          <div className="rounded-[var(--sf-radius)] border border-rose-200 bg-[var(--sf-danger-soft)] p-6 text-sm text-[var(--sf-danger)]">
+          <div className="rounded-[var(--sf-radius)] border border-[var(--sf-danger-border)] bg-[var(--sf-danger-soft)] p-6 text-sm text-[var(--sf-danger)]">
             {error}
           </div>
         ) : invoice ? (
@@ -158,7 +151,7 @@ export default function PaymentCheckoutPage() {
               <p className="text-xs font-semibold text-[var(--sf-ink)]">
                 Select Payment Channel
               </p>
-              <div className="mt-2 grid grid-cols-3 gap-2">
+              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
                 {METHODS.map((m) => (
                   <button
                     key={m}
@@ -177,7 +170,7 @@ export default function PaymentCheckoutPage() {
             </div>
 
             {invoice.effectiveStatus === "CANCELLED" ? (
-              <div className="mt-6 rounded-[var(--sf-radius)] border border-rose-200 bg-[var(--sf-danger-soft)] p-4 text-center text-sm font-medium text-[var(--sf-danger)]">
+              <div className="mt-6 rounded-[var(--sf-radius)] border border-[var(--sf-danger-border)] bg-[var(--sf-danger-soft)] p-4 text-center text-sm font-medium text-[var(--sf-danger)]">
                 This invoice has been cancelled and can no longer be paid.
               </div>
             ) : invoice.balanceDue > 0 ? (
@@ -232,20 +225,14 @@ export default function PaymentCheckoutPage() {
             )}
 
             {webhookResult && (
-              <div className="mt-5 rounded-[var(--sf-radius)] border border-emerald-200 bg-[var(--sf-success-soft)] p-4 text-xs text-[var(--sf-success)]">
+              <div className="mt-5 rounded-[var(--sf-radius)] border border-[var(--sf-success-border)] bg-[var(--sf-success-soft)] p-4 text-xs text-[var(--sf-success)]">
                 <p className="font-semibold">
                   Webhook delivered ({webhookResult.reconciliationStatus.replace("_", " ")})
                 </p>
                 <p className="mt-1">
-                  A reconciliation gate has been created in the Agent Approval Queue
-                  so you can verify and apply the ledger update.
+                  Your payment notification has been sent to the business owner
+                  for verification.
                 </p>
-                <Link
-                  href="/reconciliation"
-                  className="mt-3 inline-flex min-h-[44px] items-center rounded-[var(--sf-radius)] bg-[var(--sf-success)] px-4 text-xs font-semibold text-white"
-                >
-                  Review in Reconciliation
-                </Link>
               </div>
             )}
           </div>

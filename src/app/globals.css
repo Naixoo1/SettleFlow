@@ -40,11 +40,14 @@
   --sf-success: #156942;
   --sf-success-mark: #1e8e5a;
   --sf-success-soft: #eaf6f0;
+  --sf-success-border: rgb(21 105 66 / 0.28);
   --sf-warning: #b44406;
   --sf-warning-soft: #fff0e6;
+  --sf-warning-border: rgb(180 68 6 / 0.28);
   --sf-danger: #b42d2d;
   --sf-danger-mark: #d64545;
   --sf-danger-soft: #fdeeee;
+  --sf-danger-border: rgb(180 45 45 / 0.32);
 
   --sf-radius: 10px;
 }

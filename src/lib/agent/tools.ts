@@ -508,11 +508,26 @@ export async function toolScanOverdueAndUpcomingInvoices(ctx: ToolExecutionConte
   const actionable = allInvoices
     .map((inv) => {
       const effectiveStatus = computeInvoiceEffectiveStatus(inv, today);
+      const balanceDue = Math.max(0, inv.totalAmount - inv.paidAmount);
+      const clientConfirmationStatus = inv.clientConfirmationStatus || "UNCONFIRMED";
+      const isOpen =
+        ["SENT", "PARTIAL", "OVERDUE"].includes(effectiveStatus) && balanceDue > 0;
+      const isUnconfirmedOpen = isOpen && clientConfirmationStatus === "UNCONFIRMED";
+
       const { tier, daysDelta } = classifyFollowupTier(
         { ...inv, status: effectiveStatus },
         today
       );
-      if (!tier) return null;
+      const resolvedTier = tier || (isUnconfirmedOpen ? ("T_MINUS_3" as const) : null);
+      if (!resolvedTier) return null;
+
+      const reason =
+        !tier && isUnconfirmedOpen
+          ? "AWAITING_CLIENT_CONFIRMATION"
+          : resolvedTier === "T_MINUS_3"
+            ? "DUE_SOON"
+            : "OVERDUE";
+
       const client = clientMap.get(inv.clientId);
       return {
         invoiceId: inv.id,
@@ -522,10 +537,15 @@ export async function toolScanOverdueAndUpcomingInvoices(ctx: ToolExecutionConte
         dueDate: inv.dueDate,
         totalAmount: inv.totalAmount,
         paidAmount: inv.paidAmount,
-        balanceDue: Math.max(0, inv.totalAmount - inv.paidAmount),
+        balanceDue,
         effectiveStatus,
-        tier,
+        tier: resolvedTier,
         daysDelta,
+        reason,
+        clientConfirmationStatus,
+        clientPortalPath: inv.clientAccessToken
+          ? `/client/${inv.clientAccessToken}`
+          : null,
       };
     })
     .filter((item): item is NonNullable<typeof item> => item !== null);
@@ -547,6 +567,8 @@ async function generateFollowupCopy(params: {
   bankName?: string;
   bankAccountNumber?: string;
   bankAccountHolder?: string;
+  clientPortalUrl?: string;
+  needsClientConfirmation?: boolean;
 }): Promise<{ subject: string; body: string }> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (apiKey) {
@@ -558,6 +580,9 @@ async function generateFollowupCopy(params: {
               params.bankAccountHolder ? ` (${params.bankAccountHolder})` : ""
             }`
           : "(not configured)";
+      const confirmationInstruction = params.needsClientConfirmation
+        ? `\nThe client has NOT confirmed receipt of this invoice yet. Politely ask them to confirm the invoice on the client portal link: ${params.clientPortalUrl || params.paymentLinkUrl || "(unavailable)"}.`
+        : "";
       const ai = new GoogleGenAI({ apiKey });
       const res = await ai.models.generateContent({
         model: process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite",
@@ -569,7 +594,7 @@ Balance Due: ${formatIDR(params.balanceDue)}
 Due Date: ${params.dueDate}
 Invoice PDF: ${params.pdfUrl || "(unavailable)"}
 Payment Link: ${params.paymentLinkUrl || "(unavailable)"}
-Bank Transfer: ${bankInfo}
+Bank Transfer: ${bankInfo}${confirmationInstruction}
 Include the Invoice PDF URL, Payment Link, and Bank Transfer details (if configured) verbatim in the body.
 Return JSON: { "subject": "...", "body": "..." }`,
         config: { responseMimeType: "application/json" },
@@ -577,8 +602,8 @@ Return JSON: { "subject": "...", "body": "..." }`,
       const parsed = JSON.parse(res.text || "{}") as { subject?: string; body?: string };
       if (parsed.subject && parsed.body) {
         return {
-          subject: parsed.subject.replace(/—/g, "-"),
-          body: parsed.body.replace(/—/g, "-"),
+          subject: parsed.subject.replace(/\u2014/g, "-"),
+          body: parsed.body.replace(/\u2014/g, "-"),
         };
       }
     } catch {
@@ -586,7 +611,23 @@ Return JSON: { "subject": "...", "body": "..." }`,
     }
   }
 
-  return buildFollowupTemplate(params);
+  const template = buildFollowupTemplate(params);
+  if (params.needsClientConfirmation) {
+    const portalRef = params.clientPortalUrl || params.paymentLinkUrl;
+    const note =
+      params.language === "ID"
+        ? portalRef
+          ? `\n\nMohon sekaligus lakukan konfirmasi invoice melalui portal klien berikut: ${portalRef}`
+          : "\n\nMohon konfirmasi penerimaan invoice ini kepada tim kami."
+        : portalRef
+          ? `\n\nPlease also confirm this invoice on the client portal link: ${portalRef}`
+          : "\n\nPlease also confirm receipt of this invoice with our team.";
+    return {
+      subject: template.subject,
+      body: `${template.body}${note}`,
+    };
+  }
+  return template;
 }
 
 export async function toolDraftTieredFollowup(
@@ -641,7 +682,17 @@ export async function toolDraftTieredFollowup(
       ? languageOverride
       : detectFollowupLanguage(ctx.prompt);
   const balanceDue = Math.max(0, inv.totalAmount - inv.paidAmount);
-  const pdfUrl = `${ctx.baseUrl.replace(/\/+$/, "")}/api/invoices/${inv.id}/pdf`;
+  const cleanBase = ctx.baseUrl.replace(/\/+$/, "");
+  const pdfUrl = `${cleanBase}/api/invoices/${inv.id}/pdf`;
+  const clientPortalUrl = inv.clientAccessToken
+    ? `${cleanBase}/client/${inv.clientAccessToken}`
+    : "";
+  const effectivePaymentLinkUrl =
+    inv.clientAccessToken && inv.paymentProvider === "SIMULATOR"
+      ? clientPortalUrl
+      : inv.paymentLinkUrl;
+  const clientConfirmationStatus = inv.clientConfirmationStatus || "UNCONFIRMED";
+  const needsClientConfirmation = clientConfirmationStatus === "UNCONFIRMED";
   const businessName = profile?.businessName || "Billing Team";
   const bankName = profile?.bankName || "";
   const bankAccountNumber = profile?.bankAccountNumber || "";
@@ -671,12 +722,14 @@ export async function toolDraftTieredFollowup(
     picName: client.picName,
     balanceDue,
     dueDate: inv.dueDate,
-    paymentLinkUrl: inv.paymentLinkUrl,
+    paymentLinkUrl: effectivePaymentLinkUrl,
     pdfUrl,
     businessName,
     bankName,
     bankAccountNumber,
     bankAccountHolder,
+    clientPortalUrl,
+    needsClientConfirmation,
   });
 
   const gateId = crypto.randomUUID();
@@ -688,7 +741,7 @@ export async function toolDraftTieredFollowup(
     runId: ctx.runId,
     gateType: "SEND_FOLLOWUP",
     title: `Approve ${tier.replace(/_/g, " ")} Follow-Up: ${inv.invoiceNumber}`,
-    description: `Review and approve reminder email to ${client.companyName} (${client.billingEmail}) for balance ${formatIDR(balanceDue)}.`,
+    description: `Review and approve reminder email to ${client.companyName} (${client.billingEmail}) for balance ${formatIDR(balanceDue)}.${needsClientConfirmation ? " Also requests invoice confirmation on the client portal link." : ""}`,
     severity:
       tier === "T_PLUS_7"
         ? "CRITICAL"
@@ -706,7 +759,9 @@ export async function toolDraftTieredFollowup(
       language,
       balanceDue,
       dueDate: inv.dueDate,
-      paymentLinkUrl: inv.paymentLinkUrl,
+      paymentLinkUrl: effectivePaymentLinkUrl,
+      clientPortalUrl,
+      clientConfirmationStatus,
       pdfUrl,
       businessName,
       bankName,

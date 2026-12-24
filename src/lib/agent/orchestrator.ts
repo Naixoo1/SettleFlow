@@ -20,6 +20,7 @@ import { formatIDR, todayISODate } from "../brand";
 import { dispatchCommunication } from "../integrations/email";
 import { createPaymentLink } from "../integrations/payment";
 import { generateInvoicePdf } from "../pdf/invoice";
+import { generateClientAccessToken } from "../workspace";
 import {
   extractDraftedGateIds,
   formatInvoiceNumber,
@@ -1251,7 +1252,9 @@ export async function resolveApprovalGate(input: {
     }
 
     const invoiceId = crypto.randomUUID();
+    const clientAccessToken = generateClientAccessToken();
     const cleanBase = input.baseUrl.replace(/\/+$/, "");
+    const clientPortalUrl = `${cleanBase}/client/${clientAccessToken}`;
 
     // Reserve sequence, verify no duplicate milestone invoice, insert invoice, and mark milestone atomically
     const txRes = await db.transaction(async (tx) => {
@@ -1346,9 +1349,12 @@ export async function resolveApprovalGate(input: {
         paidAmount: 0,
         dueDate,
         status: "SENT",
-        paymentLinkUrl: `${cleanBase}/pay/${invoiceId}`,
+        paymentLinkUrl: clientPortalUrl,
         paymentProvider: "SIMULATOR",
         paymentExternalId: `sim_${invoiceId}`,
+        clientAccessToken,
+        clientConfirmationStatus: "UNCONFIRMED",
+        clientNote: "",
         sentAt: now,
         createdAt: now,
       });
@@ -1402,6 +1408,9 @@ export async function resolveApprovalGate(input: {
       baseUrl: input.baseUrl,
     });
 
+    const effectivePaymentLinkUrl =
+      payLink.provider !== "SIMULATOR" ? payLink.paymentLinkUrl : clientPortalUrl;
+
     if (payLink.provider !== "SIMULATOR") {
       await db
         .update(invoices)
@@ -1433,12 +1442,16 @@ export async function resolveApprovalGate(input: {
         paidAmount: 0,
         dueDate,
         status: "SENT",
-        paymentLinkUrl: payLink.paymentLinkUrl,
+        paymentLinkUrl: effectivePaymentLinkUrl,
         createdAt: now,
       },
     });
     const safePdfName = `${invoiceNumber.replace(/[^A-Za-z0-9_-]/g, "_")}.pdf`;
     const notesLine = billingNotes ? `\nReference: ${billingNotes}` : "";
+    const linksBlock =
+      payLink.provider !== "SIMULATOR"
+        ? `Client Portal: ${clientPortalUrl}\nOnline Payment Link: ${effectivePaymentLinkUrl}`
+        : `Client Portal & Payment Link: ${clientPortalUrl}`;
 
     const emailRes = await dispatchCommunication({
       db,
@@ -1447,9 +1460,9 @@ export async function resolveApprovalGate(input: {
       clientId,
       toEmail: client.billingEmail,
       subject: `Invoice ${invoiceNumber} (${formatIDR(totalAmount)})`,
-      body: `Dear ${client.picName} (${client.companyName}),\n\nPlease find your invoice ${invoiceNumber} for ${formatIDR(totalAmount)}, due on ${dueDate}.${notesLine}\n\nInvoice PDF: ${pdfUrl}\nOnline Payment Link: ${payLink.paymentLinkUrl}\n\nThank you for your business.\n${profile?.businessName || "Billing Team"}`,
+      body: `Dear ${client.picName} (${client.companyName}),\n\nPlease find your invoice ${invoiceNumber} for ${formatIDR(totalAmount)}, due on ${dueDate}.${notesLine}\n\nInvoice PDF: ${pdfUrl}\n${linksBlock}\n\nThank you for your business.\n${profile?.businessName || "Billing Team"}`,
       tier: "INVOICE_SEND",
-      paymentLinkUrl: payLink.paymentLinkUrl,
+      paymentLinkUrl: effectivePaymentLinkUrl,
       attachments: [
         {
           filename: safePdfName,
@@ -1463,7 +1476,14 @@ export async function resolveApprovalGate(input: {
       .set({
         status: "APPROVED",
         decisionNotes: input.decisionNotes || "Invoice issued and dispatched.",
-        resolvedPayloadJson: { ...payload, invoiceId, invoiceNumber, dueDate, notes: billingNotes },
+        resolvedPayloadJson: {
+          ...payload,
+          invoiceId,
+          invoiceNumber,
+          clientPortalUrl,
+          dueDate,
+          notes: billingNotes,
+        },
         resolvedAt: now,
       })
       .where(
@@ -1484,8 +1504,9 @@ export async function resolveApprovalGate(input: {
         invoiceId,
         invoiceNumber,
         pdfUrl,
+        clientPortalUrl,
         paymentProvider: payLink.provider,
-        paymentLinkUrl: payLink.paymentLinkUrl,
+        paymentLinkUrl: effectivePaymentLinkUrl,
         deliveryChannel: emailRes.deliveryChannel,
       },
       status: "SUCCESS",

@@ -92,7 +92,7 @@ export default function EntryPage() {
           {error && (
             <div
               role="alert"
-              className="mt-6 rounded-[var(--sf-radius)] border border-rose-300 bg-[var(--sf-danger-soft)] px-4 py-3 text-sm text-[var(--sf-danger)]"
+              className="mt-6 rounded-[var(--sf-radius)] border border-[var(--sf-danger-border)] bg-[var(--sf-danger-soft)] px-4 py-3 text-sm text-[var(--sf-danger)]"
             >
               {error}
             </div>

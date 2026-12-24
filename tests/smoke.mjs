@@ -128,11 +128,39 @@ if (!READ_ONLY) {
     assert.equal(csvB.status, 200, `CSV B failed: ${csvB.text}`);
     assert.equal(csvB.json?.insertedCount, 1, "Expected 1 inserted row for workspace B");
 
+    const manualInv = await req("/api/invoices", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: wsACookie },
+      body: JSON.stringify({
+        clientId,
+        title: `Smoke Manual Invoice ${unique}`,
+        dueDate: "2027-03-15",
+        items: [{ name: "Smoke Item", quantity: 1, unit: "unit", unitPrice: 250000 }],
+        discountAmount: 0,
+        taxRatePercent: 11,
+      }),
+    });
+    assert.equal(manualInv.status, 201, `Manual invoice failed: ${manualInv.text}`);
+    const token = manualInv.json?.clientAccessToken;
+    assert.ok(token, "Expected clientAccessToken on POST /api/invoices");
+
+    const portalGet = await req(`/api/client/${token}`);
+    assert.equal(portalGet.status, 200, `Client portal GET failed: ${portalGet.text}`);
+    assert.equal(portalGet.json?.invoice?.clientConfirmationStatus, "UNCONFIRMED");
+
+    const portalConfirm = await req(`/api/client/${token}/confirm`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "ACCEPT" }),
+    });
+    assert.equal(portalConfirm.status, 200, `Client confirm failed: ${portalConfirm.text}`);
+    assert.equal(portalConfirm.json?.clientConfirmationStatus, "ACCEPTED");
+
     const delClient = await req(`/api/clients/${clientId}`, {
       method: "DELETE",
       headers: { Cookie: wsACookie },
     });
-    assert.equal(delClient.status, 200, `Client delete failed: ${delClient.text}`);
+    assert.equal(delClient.status, 422, "Deleting a client with a linked invoice/project should return 422");
   } finally {
     await req("/api/workspace/clear", { method: "POST", headers: { Cookie: wsACookie } });
     await req("/api/workspace/clear", { method: "POST", headers: { Cookie: wsBCookie } });

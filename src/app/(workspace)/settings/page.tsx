@@ -723,7 +723,7 @@ export default function SettingsPage() {
                           setDirError(null);
                           setDeleteTarget(c);
                         }}
-                        className="min-h-[44px] rounded border border-rose-300 px-3 text-xs font-medium text-[var(--sf-danger)] hover:bg-[var(--sf-danger-soft)] disabled:opacity-40"
+                        className="min-h-[44px] rounded border border-[var(--sf-danger-border)] px-3 text-xs font-medium text-[var(--sf-danger)] hover:bg-[var(--sf-danger-soft)] disabled:opacity-40"
                       >
                         Delete
                       </button>
@@ -738,7 +738,7 @@ export default function SettingsPage() {
 
       {editingClient && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--sf-scrim)] p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Edit client"
@@ -839,7 +839,7 @@ export default function SettingsPage() {
 
       {deleteTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--sf-scrim)] p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Delete client confirmation"

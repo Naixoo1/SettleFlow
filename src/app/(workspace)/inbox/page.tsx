@@ -140,7 +140,7 @@ export default function InboxPage() {
       ) : error ? (
         <div
           role="alert"
-          className="rounded-[var(--sf-radius)] border border-rose-200 bg-[var(--sf-danger-soft)] p-5 text-sm text-[var(--sf-danger)]"
+          className="rounded-[var(--sf-radius)] border border-[var(--sf-danger-border)] bg-[var(--sf-danger-soft)] p-5 text-sm text-[var(--sf-danger)]"
         >
           <p>{error}</p>
           <button

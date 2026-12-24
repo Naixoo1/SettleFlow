@@ -4,10 +4,18 @@ import { describe, expect, it } from "vitest";
 import {
   getConfiguredDatabaseUrl,
   getDbDriverInfo,
+  ensureDbReady,
   inspectDatabaseUrlConfig,
   normalizePostgresUrl,
   resolvePgliteDataDir,
 } from "../../db";
+import { GET as listApprovalsRoute } from "../../app/api/approvals/route";
+import { POST as createInvoiceRoute } from "../../app/api/invoices/route";
+import { GET as getClientPortalRoute } from "../../app/api/client/[token]/route";
+import { POST as confirmClientPortalRoute } from "../../app/api/client/[token]/confirm/route";
+import { POST as payClientPortalRoute } from "../../app/api/client/[token]/pay/route";
+import { POST as receiptClientPortalRoute } from "../../app/api/client/[token]/receipt/route";
+import { toolScanOverdueAndUpcomingInvoices } from "../agent/tools";
 import {
   GET as listClientsRoute,
   POST as createClientRoute,
@@ -620,6 +628,177 @@ describe("production security and rate-limit helpers", () => {
 
   it("does not display fallback warning on webhook events", () => {
     expect(getFallbackNoticeReason([], "WEBHOOK_EVENT")).toBeNull();
+  });
+
+  it("supports manual invoice creation, standalone client portal flow, receipt OCR fallback, and unconfirmed scan", async () => {
+    expect(getDbDriverInfo().driver).toBe("pglite");
+    const wsId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const wsHeaders = { Cookie: `settleflow_workspace=${wsId}` };
+    const prevKey = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+
+    try {
+      const cliRes = await createClientRoute(
+        new NextRequest("http://localhost/api/clients", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...wsHeaders },
+          body: JSON.stringify({
+            companyName: "Portal Test Client",
+            picName: "Test PIC",
+            billingEmail: "portal@client.test",
+          }),
+        })
+      );
+      expect(cliRes.status).toBe(201);
+      const clientId = ((await cliRes.json()) as { id: string }).id;
+
+      const invRes = await createInvoiceRoute(
+        new NextRequest("http://localhost/api/invoices", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...wsHeaders },
+          body: JSON.stringify({
+            clientId,
+            title: "Portal Test Retainer",
+            dueDate: "2027-03-15",
+            items: [{ name: "Consulting", quantity: 1, unit: "paket", unitPrice: 1000000 }],
+            discountAmount: 0,
+            taxRatePercent: 11,
+            notes: "Test note",
+          }),
+        })
+      );
+      expect(invRes.status).toBe(201);
+      const inv = (await invRes.json()) as {
+        id: string;
+        clientAccessToken: string;
+        clientPortalPath: string;
+        totalAmount: number;
+      };
+      expect(inv.clientAccessToken.length).toBeGreaterThanOrEqual(24);
+      expect(inv.clientPortalPath).toBe(`/client/${inv.clientAccessToken}`);
+      expect(inv.totalAmount).toBe(1110000);
+
+      const unknownPortal = await getClientPortalRoute(
+        new NextRequest("http://localhost/api/client/nonexistent-token"),
+        { params: Promise.resolve({ token: "nonexistent-token" }) }
+      );
+      expect(unknownPortal.status).toBe(404);
+
+      const portalRes = await getClientPortalRoute(
+        new NextRequest(`http://localhost/api/client/${inv.clientAccessToken}`),
+        { params: Promise.resolve({ token: inv.clientAccessToken }) }
+      );
+      expect(portalRes.status).toBe(200);
+      expect(portalRes.headers.get("cache-control")).toContain("no-store");
+      const portalData = (await portalRes.json()) as {
+        invoice: {
+          clientConfirmationStatus: string;
+          balanceDue: number;
+        };
+      };
+      expect(portalData.invoice.clientConfirmationStatus).toBe("UNCONFIRMED");
+      expect(portalData.invoice.balanceDue).toBe(1110000);
+
+      const db = await ensureDbReady();
+      const scan = await toolScanOverdueAndUpcomingInvoices({
+        db,
+        workspaceId: wsId,
+        runId: "test-scan-run",
+        baseUrl: "http://localhost:3000",
+        prompt: "scan",
+        createdGateIds: [],
+      });
+      const found = scan.actionableInvoices.find((row) => row.invoiceId === inv.id);
+      expect(found).toBeTruthy();
+      expect(found?.reason).toBe("AWAITING_CLIENT_CONFIRMATION");
+      expect(found?.clientConfirmationStatus).toBe("UNCONFIRMED");
+
+      const disputeRes = await confirmClientPortalRoute(
+        new NextRequest(`http://localhost/api/client/${inv.clientAccessToken}/confirm`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "DISPUTE", note: "Please check PO number." }),
+        }),
+        { params: Promise.resolve({ token: inv.clientAccessToken }) }
+      );
+      expect(disputeRes.status).toBe(200);
+      expect(
+        ((await disputeRes.json()) as { clientConfirmationStatus: string })
+          .clientConfirmationStatus
+      ).toBe("DISPUTED");
+
+      const acceptRes = await confirmClientPortalRoute(
+        new NextRequest(`http://localhost/api/client/${inv.clientAccessToken}/confirm`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "ACCEPT" }),
+        }),
+        { params: Promise.resolve({ token: inv.clientAccessToken }) }
+      );
+      expect(acceptRes.status).toBe(200);
+      expect(
+        ((await acceptRes.json()) as { clientConfirmationStatus: string })
+          .clientConfirmationStatus
+      ).toBe("ACCEPTED");
+
+      const fd = new FormData();
+      fd.append(
+        "file",
+        new File([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], "receipt.png", {
+          type: "image/png",
+        })
+      );
+      fd.append("claimedAmount", "1110000");
+      fd.append("senderName", "Portal Test Client");
+
+      const receiptRes = await receiptClientPortalRoute(
+        new NextRequest(`http://localhost/api/client/${inv.clientAccessToken}/receipt`, {
+          method: "POST",
+          body: fd,
+        }),
+        { params: Promise.resolve({ token: inv.clientAccessToken }) }
+      );
+      expect(receiptRes.status).toBe(201);
+      const receiptData = (await receiptRes.json()) as {
+        reconciliationStatus: string;
+        extractionMode: string;
+        extracted: { amount: number };
+      };
+      expect(receiptData.extractionMode).toBe("LOCAL_FALLBACK");
+      expect(receiptData.extracted.amount).toBe(1110000);
+      expect(receiptData.reconciliationStatus).toBe("EXACT_MATCH");
+
+      const payRes = await payClientPortalRoute(
+        new NextRequest(`http://localhost/api/client/${inv.clientAccessToken}/pay`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            amount: 500000,
+            paymentMethod: "BCA Virtual Account",
+            senderName: "Portal Test Client",
+          }),
+        }),
+        { params: Promise.resolve({ token: inv.clientAccessToken }) }
+      );
+      expect(payRes.status).toBe(201);
+      expect(
+        ((await payRes.json()) as { reconciliationStatus: string }).reconciliationStatus
+      ).toBe("PARTIAL_MATCH");
+
+      const approvalsRes = await listApprovalsRoute(
+        new NextRequest("http://localhost/api/approvals", { headers: wsHeaders })
+      );
+      const gates = ((await approvalsRes.json()) as { gates: Array<{ gateType: string }> }).gates;
+      expect(gates.filter((g) => g.gateType === "APPLY_RECONCILIATION").length).toBe(2);
+    } finally {
+      if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey;
+      await clearWorkspaceRoute(
+        new NextRequest("http://localhost/api/workspace/clear", {
+          method: "POST",
+          headers: wsHeaders,
+        })
+      );
+    }
   });
 });
 
